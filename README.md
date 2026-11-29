@@ -2,6 +2,8 @@
 
 Harness_tnaw là bản phát triển độc lập dựa trên T3 Code 0.1.11. Mục tiêu của dự án là để Codex và Claude giao việc, hỏi lại và trả kết quả trong cùng ứng dụng, với giao diện tiếng Việt và tiếng Anh. Xem [hướng dẫn chạy trên Linux](./docs/user/linux-harness.md) và [cấu trúc repo và luồng điều phối](./docs/internals/cau-truc-repo.md).
 
+Ý tưởng và kế hoạch xây dựng Harness_tnaw do Nam Nguyen (`tnaw04`) đề xuất.
+
 Phần dưới là giới thiệu và liên kết phân phối của dự án T3 Code gốc.
 
 <p align="center">

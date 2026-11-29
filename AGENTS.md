@@ -17,6 +17,8 @@
 
 ## Git và dữ liệu
 
+- Ý tưởng, định hướng và kế hoạch xây dựng Harness_tnaw thuộc về Nam Nguyen (`tnaw04`). Trợ lý và công cụ AI không được tự ghi công, đứng tên tác giả hoặc đồng tác giả trong tài liệu, commit và các nội dung của dự án.
+- Commit do trợ lý tạo theo yêu cầu của chủ repo phải dùng danh tính Git `Nam Nguyen <211652479+tnaw04@users.noreply.github.com>`. Không gắn tên trợ lý qua `Co-authored-by`, `Signed-off-by` hoặc dòng ghi công tương tự. Tôn trọng thông tin tác giả và giấy phép của mã nguồn kế thừa.
 - Với mỗi tác vụ có thay đổi trong repo, sau khi hoàn tất và kiểm tra, stage đúng phần thay đổi của tác vụ đó và tạo commit riêng. Viết thông điệp commit bằng tiếng Việt, mô tả cụ thể thay đổi.
 - Tự động push commit lên nhánh theo dõi trên remote ngay sau khi commit. Quy tắc này áp dụng cho từng tác vụ đã hoàn thành mà không cần chờ chủ repo nhắc. Nếu push thất bại, giữ commit cục bộ và báo rõ lỗi.
 - Giữ token, file cấu hình chứa bí mật, dữ liệu phiên agent, log thực tế và artifact máy cục bộ ngoài Git.
