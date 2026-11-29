@@ -43,6 +43,19 @@ Kết quả trên đến từ CLI và SQLite. Các bước tải lại giao di�
 client của Harness. Trạng thái `completed` xác nhận task đã kết thúc. Để xác nhận giao việc thành
 công, đối chiếu thêm provider thực dùng, trạng thái câu hỏi và nội dung kết quả của agent con.
 
+## Kết quả trên bản build Harness
+
+| Ca Claude giao việc cho Codex | Kết quả quan sát                                                                                                                                                                                                                   |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lượt đầu                      | Codex tạo câu hỏi, Claude trả lời `Orchard` và Codex báo đúng thay đổi phép tính kèm lựa chọn. Trình kiểm thử dừng backend khi thông báo kết quả vừa vào hàng đợi của Claude, nên lượt này chỉ xác nhận đến kết quả của agent con. |
+| Lượt lặp                      | Codex tạo câu hỏi, Claude trả lời và yêu cầu chuyển sang `resolved`. Sau đó Codex báo `usageLimitExceeded` do workspace hết credit. Harness chuyển lỗi về Claude và ghi nhận Claude đã đọc kết quả lỗi.                            |
+| Khởi động lại                 | CLI đọc lại được cả hai thread. Trạng thái task giữ nguyên sau khi backend khởi động lại.                                                                                                                                          |
+
+Đã chạy **235 kiểm thử đạt** trên mã nguồn Harness. Sáu tệp backend có 232 ca đạt. Ba ca replay
+Codex kiểm tra phiên con, câu hỏi trả lời bằng tin nhắn và việc dùng đúng ID gốc khi trả lời câu hỏi
+trực tiếp. Ca Claude nhận kết quả review thành công từ Codex vẫn cần xác nhận trong một lượt chạy
+trọn vẹn sau khi workspace Codex có lại credit.
+
 ## Chạy kiểm tra hai chiều
 
 Chạy từ repo đã cài dependency theo [hướng dẫn phát triển](../operations/development.md). Kiểm tra
