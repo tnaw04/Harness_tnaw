@@ -23,9 +23,13 @@ Tại thư mục gốc repo, dùng Node **26.13.1** và pnpm **12.14.0** theo `p
 ```bash
 node --version
 pnpm --version
-pnpm install --frozen-lockfile
+pnpm --filter @t3tools/desktop... --filter @t3tools/web... \
+  --filter t3... --filter @t3tools/scripts... --filter @t3tools/monorepo \
+  install --frozen-lockfile --reporter=append-only
 vp run dev --home-dir "$PWD/.t3/harness-linux" --no-seed
 ```
+
+Lệnh cài chọn desktop, web, server và bộ script hỗ trợ cùng các dependency của chúng. Phạm vi này dành cho bản Linux và tránh bước cài RaTeX của app mobile.
 
 Mở URL ghép nối được in trong terminal. URL này chứa mã đăng nhập của phiên dev. Để phát triển trên Electron, thay `dev` bằng `dev:desktop`. Để tạo AppImage x86_64 sau khi đã cài đủ các gói hệ thống, chạy `vp run dist:desktop:linux` và xem thư mục `release/`.
 
