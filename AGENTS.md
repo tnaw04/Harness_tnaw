@@ -17,5 +17,6 @@
 
 ## Git và dữ liệu
 
-- Stage theo phạm vi tác vụ. Commit với thông điệp mô tả thay đổi và push khi chủ repo yêu cầu.
+- Với mỗi tác vụ có thay đổi trong repo, sau khi hoàn tất và kiểm tra, stage đúng phần thay đổi của tác vụ đó và tạo commit riêng. Viết thông điệp commit bằng tiếng Việt, mô tả cụ thể thay đổi.
+- Tự động push commit lên nhánh theo dõi trên remote ngay sau khi commit. Quy tắc này áp dụng cho từng tác vụ đã hoàn thành mà không cần chờ chủ repo nhắc. Nếu push thất bại, giữ commit cục bộ và báo rõ lỗi.
 - Giữ token, file cấu hình chứa bí mật, dữ liệu phiên agent, log thực tế và artifact máy cục bộ ngoài Git.
