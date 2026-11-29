@@ -1,4 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import { DesktopSnapShotId } from "@t3tools/contracts";
@@ -1566,7 +1568,7 @@ describe("DesktopWindow", () => {
         );
 
         const { template } = yield* Deferred.await(popup);
-        const copyEmail = template.find((item) => item.label === "Copy Email Address");
+        const copyEmail = template.find((item) => item.label === m(msg("Copy Email Address")));
         assert.isDefined(
           copyEmail,
           `no "Copy Email Address" item in ${JSON.stringify(template.map((item) => item.label ?? item.role ?? item.type))}`,

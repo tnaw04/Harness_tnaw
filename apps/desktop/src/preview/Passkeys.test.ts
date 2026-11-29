@@ -3,7 +3,9 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import { msg } from "gt-i18n";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
+import { m } from "../i18n/messages.ts";
 
 const electron = vi.hoisted(() => ({
   configureWebAuthn: vi.fn(),
@@ -338,7 +340,7 @@ describe("PreviewPasskeys", () => {
       assert.deepStrictEqual(electron.showMessageBox.mock.calls[0]?.[0]?.buttons, [
         "alice@example.com",
         "Bob (bob@example.com)",
-        "Cancel",
+        m(msg("Cancel")),
       ]);
 
       electron.showMessageBox.mockResolvedValueOnce({ response: 2 });

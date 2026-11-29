@@ -1,4 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
+import { msg } from "gt-i18n";
+import { m } from "../../i18n/messages.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ManagedPolicyLimits } from "@t3tools/contracts";
 import { EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts";
@@ -388,7 +390,7 @@ describe("pickProjectFavicon", () => {
             multiple: false,
             filters: [
               {
-                name: "Images",
+                name: m(msg("Images")),
                 extensions: [
                   "avif",
                   "bmp",

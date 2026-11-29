@@ -78,10 +78,10 @@ describe("DesktopHomeOwner.readLiveHomeOwner", () => {
         owner,
         Option.some({ pid: process.pid, port: 3790, serverVersion: "1.2.3" }),
       );
-      assert.include(
-        DesktopHomeOwner.homeOwnedMessage(owner),
-        `PID ${process.pid}, port 3790, version 1.2.3`,
-      );
+      const message = DesktopHomeOwner.homeOwnedMessage(owner);
+      assert.include(message, `PID ${process.pid}`);
+      assert.include(message, "3790");
+      assert.include(message, "1.2.3");
     }),
   );
 

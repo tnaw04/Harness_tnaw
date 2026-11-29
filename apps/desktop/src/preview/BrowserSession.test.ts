@@ -1,4 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Deferred from "effect/Deferred";
@@ -123,7 +125,9 @@ const certificateError = (
 
 /** Answers the certificate prompt with its "Trust…" button. */
 const trustCertificateButton = (options: Electron.MessageBoxOptions): number => {
-  const index = (options.buttons ?? []).findIndex((label) => label.startsWith("Trust"));
+  const index = (options.buttons ?? []).findIndex(
+    (label) => label === m(msg("Trust and Remember")),
+  );
   assert.notStrictEqual(index, -1, "the certificate prompt should offer to trust");
   return index;
 };
@@ -352,10 +356,10 @@ describe("BrowserSession", () => {
   it.effect.each([
     {
       permission: "clipboard-read",
-      description: "see text and images copied to the clipboard",
+      message: msg("{origin} wants to see text and images copied to the clipboard"),
     },
-    { permission: "geolocation", description: "know your location" },
-  ])("asks once per origin before granting $permission", ({ permission, description }) =>
+    { permission: "geolocation", message: msg("{origin} wants to know your location") },
+  ])("asks once per origin before granting $permission", ({ permission, message }) =>
     Effect.gen(function* () {
       const browserSessions = yield* BrowserSession.BrowserSession;
       const partition = yield* browserSessions.getPartition("scope-a");
@@ -385,9 +389,12 @@ describe("BrowserSession", () => {
       assert.strictEqual(showMessageBox.mock.calls.length, 1);
       assert.strictEqual(
         showMessageBox.mock.calls[0]?.[0].message,
-        `https://allowed.test wants to ${description}`,
+        m(message, { origin: "https://allowed.test" }),
       );
-      assert.deepStrictEqual(showMessageBox.mock.calls[0]?.[0].buttons, ["Allow", "Block"]);
+      assert.deepStrictEqual(showMessageBox.mock.calls[0]?.[0].buttons, [
+        m(msg("Allow", { $context: "button, grants a site permission" })),
+        m(msg("Block", { $context: "button, denies a site permission" })),
+      ]);
       // Enter must not accept a prompt the page raised while the user was typing.
       assert.strictEqual(showMessageBox.mock.calls[0]?.[0].defaultId, 1);
 
