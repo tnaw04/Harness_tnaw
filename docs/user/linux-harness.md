@@ -33,11 +33,21 @@ Lệnh cài chọn desktop, web, server và bộ script hỗ trợ cùng các de
 
 Mở URL ghép nối được in trong terminal. URL này chứa mã đăng nhập của phiên dev. Để phát triển trên Electron, thay `dev` bằng `dev:desktop`. Để tạo AppImage x86_64 sau khi đã cài đủ các gói hệ thống, chạy `vp run dist:desktop:linux` và xem thư mục `release/`.
 
-## Kết nối Codex và Claude
+## Kết nối Codex, Claude và Antigravity CLI
 
 1. Cài hai CLI trên máy chạy environment server. Kiểm tra chúng có trong `PATH` bằng `command -v codex claude`. Dùng `codex login` và `claude auth login` nếu CLI tương ứng chưa đăng nhập.
 2. Vào **Cài đặt → Nhà cung cấp** (**Settings → Providers**) và kiểm tra cả hai nhà cung cấp. Với Codex, chọn cấu hình thủ công nếu muốn dùng đăng nhập CLI đã có. Nếu ứng dụng được mở từ menu Linux và không tìm thấy CLI, cung cấp đường dẫn tuyệt đối tới CLI trong cấu hình nhà cung cấp. [Codex](./providers-codex.md#use-an-existing-codex-login) · [Claude](./providers-claude.md)
 3. Trong **Cài đặt**, dùng mục **Ngôn ngữ** để chuyển giữa **Tiếng Việt** và **English**. Nội dung tin nhắn của các agent giữ nguyên khi đổi ngôn ngữ.
+
+### Dùng lệnh `agy` đã cài
+
+Chạy `command -v agy` và `agy --version` trên máy chạy server. Harness cần bản 1.5 trở lên và gọi `agy acp` để mở phiên do ứng dụng quản lý. [Giao thức ACP của Google](https://antigravity.google/docs/cli/acp/)
+
+1. Mở **Cài đặt → Nhà cung cấp** (**Settings → Providers**), chọn môi trường chứa dự án và bật **Antigravity**.
+2. Trong cấu hình của Antigravity, đặt **Binary path** thành đường dẫn tuyệt đối từ `command -v agy`. Ví dụ trên Linux, lệnh có thể nằm tại `~/.local/bin/agy`. Điền đường dẫn đầy đủ với tên thư mục người dùng đã được mở rộng.
+3. Chọn **Sign in** trong thẻ Antigravity và hoàn tất đăng nhập Google cho instance này. Harness dùng hồ sơ riêng của mỗi instance. Đợi nhà cung cấp tải được model trước khi mở thread.
+4. Tạo thread, chọn model dưới **Antigravity**, rồi gửi yêu cầu. Anh có thể đọc output và diff, phản hồi yêu cầu quyền, dừng lượt đang chạy và mở lại thread từ ứng dụng.
+5. Để phối hợp với Codex hoặc Claude, yêu cầu agent cha dùng `orchestrator_capabilities` và giao một việc qua `delegate_task` với `target.driverKind: "antigravity"`. Dùng mục tiêu rõ ràng và chọn chung checkout nếu chỉ đọc. [Thiết lập Antigravity](./providers-antigravity.md#use-a-manual-installation) · [Luồng giao việc](../internals/dieu-phoi-agent.md)
 
 ## Kiểm tra trên một repo Git mới
 
