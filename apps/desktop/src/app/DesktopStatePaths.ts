@@ -1,4 +1,5 @@
 import * as Option from "effect/Option";
+import { HARNESS_LINUX_BRAND } from "../../../../scripts/lib/harness-linux-brand.ts";
 
 export type JoinPath = (first: string, ...segments: string[]) => string;
 
@@ -14,9 +15,12 @@ export function resolveDesktopBaseDir(input: {
   readonly homeDirectory: string;
   readonly joinPath: JoinPath;
   readonly t3Home: Option.Option<string>;
+  readonly linuxDataDirectory?: string;
 }): string {
   return Option.getOrElse(normalizeConfiguredBaseDir(input.t3Home), () =>
-    input.joinPath(input.homeDirectory, ".t3"),
+    input.linuxDataDirectory === undefined
+      ? input.joinPath(input.homeDirectory, ".t3")
+      : input.joinPath(input.linuxDataDirectory, HARNESS_LINUX_BRAND.executableName),
   );
 }
 

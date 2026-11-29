@@ -566,7 +566,11 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         undefined,
       );
 
-      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.t3tools.T3Code");
+      assert.propertyVal(linux, "appId", "com.tnaw04.harness");
+      assert.propertyVal(linux, "productName", "Harness_tnaw");
+      assert.nestedPropertyVal(linux, "linux.desktop.entry.StartupWMClass", "com.tnaw04.harness");
+      assert.nestedPropertyVal(linux, "linux.executableName", "harness-tnaw");
+      assert.nestedPropertyVal(linux, "linux.syncDesktopName", true);
     }),
   );
 

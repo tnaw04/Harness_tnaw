@@ -4,17 +4,17 @@ Harness_tnaw là bản phát triển độc lập dựa trên T3 Code 0.1.11. H�
 
 ## Mở bản AppImage
 
-Đổi đường dẫn dưới đây thành đường dẫn tới AppImage của Harness_tnaw. Các biến môi trường giữ dữ liệu thử nghiệm riêng với T3 Code, tắt gửi telemetry và tắt tự động cập nhật cho lần chạy này.
+Đổi đường dẫn dưới đây thành đường dẫn tới AppImage của Harness_tnaw. Lần mở đầu tạo mục **Harness_tnaw** với icon sao biển pixel trong menu ứng dụng Linux. Anh có thể ghim mục đó lên dock.
 
 ```bash
 app=./Harness_tnaw-x86_64.AppImage
 chmod +x "$app"
-T3CODE_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw" \
-  T3CODE_TELEMETRY_ENABLED=false T3CODE_DISABLE_AUTO_UPDATE=true \
-  "$app"
+"$app"
 ```
 
-Nếu hệ thống không mount được AppImage bằng FUSE, thêm `APPIMAGE_EXTRACT_AND_RUN=1` vào trước lệnh chạy. Dữ liệu ứng dụng nằm trong thư mục con `userdata` của `T3CODE_HOME`.
+Nếu hệ thống không mount được AppImage bằng FUSE, thêm `APPIMAGE_EXTRACT_AND_RUN=1` vào trước lệnh chạy. Dữ liệu mặc định nằm ở `${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/userdata`. Nếu trước đây anh chạy thử với một `T3CODE_HOME` riêng, truyền lại đường dẫn đó để mở các thread cũ. Harness đăng ký liên kết Linux theo dạng `harness-tnaw://`.
+
+Khi ghép nối bằng hướng dẫn hoặc CLI của T3 Code gốc, sao chép **Pairing URL** vào phần kết nối môi trường trong Harness. Các liên kết ngoài ứng dụng bắt đầu bằng `t3code://` dùng trình xử lý của T3 Code trên máy.
 
 ## Chạy từ mã nguồn
 

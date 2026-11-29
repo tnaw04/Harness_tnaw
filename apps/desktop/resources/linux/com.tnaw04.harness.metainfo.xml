@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.tnaw04.harness</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Harness_tnaw</name>
+  <summary>Desktop GUI for coding agents</summary>
+  <developer id="com.tnaw04">
+    <name>Harness_tnaw</name>
+  </developer>
+  <description>
+    <p>
+      Harness_tnaw is an open-source desktop app for coding agents, based on T3 Code. Work with your
+      existing agent subscriptions, review code changes, and run commands in
+      your projects.
+    </p>
+    <p>
+      Connect from desktop, web, or mobile to continue working remotely.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.tnaw04.harness.desktop</launchable>
+  <icon type="stock">harness-tnaw</icon>
+  <provides>
+    <binary>harness-tnaw</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <url type="homepage">https://github.com/tnaw04/Harness_tnaw</url>
+  <url type="bugtracker">https://github.com/tnaw04/Harness_tnaw/issues</url>
+  <url type="vcs-browser">https://github.com/tnaw04/Harness_tnaw</url>
+</component>

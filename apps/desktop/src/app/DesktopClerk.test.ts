@@ -128,7 +128,7 @@ describe("DesktopClerk", () => {
       name: "packaged Linux",
       isDevelopment: false,
       platform: "linux" as const,
-      userData: "/tmp/app-data/t3code-v2",
+      userData: "/tmp/app-data/harness-tnaw",
     },
     {
       name: "packaged Windows",
@@ -284,7 +284,7 @@ describe("DesktopClerk", () => {
 
         assert.isTrue(Exit.hasInterrupts(exit));
         assert.deepEqual(events, [
-          "setPath:userData:/tmp/app-data/t3code-v2",
+          `setPath:userData:/tmp/app-data/${platform === "linux" ? "harness-tnaw" : "t3code-v2"}`,
           "requestSingleInstanceLock",
           "quit",
         ]);
@@ -427,7 +427,10 @@ it.effect.each(["startup", "open-url", "early-second-instance"] as const)(
     }),
 );
 
-it.effect("hands web and app links to the renderer and leaves other links alone", () =>
+it.effect.each([
+  { platform: "darwin" as const, launcherLink: "t3code://new?prompt=hi" },
+  { platform: "linux" as const, launcherLink: "harness-tnaw://new?prompt=hi" },
+])("hands web and app links to the renderer on $platform", ({ platform, launcherLink }) =>
   Effect.gen(function* () {
     storageMock.mockReturnValue(storageAdapter);
     createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
@@ -451,7 +454,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
       };
       assert.strictEqual(open("https://example.com/page"), 1);
       assert.strictEqual(open("http://localhost:3000/"), 1);
-      assert.strictEqual(open("t3code://new?prompt=hi"), 1);
+      assert.strictEqual(open(launcherLink), 1);
       assert.strictEqual(open("t3code://threads/env-1/thread-1"), 1);
       assert.strictEqual(open(pairLink), 1);
       assert.strictEqual(open("t3code://pair"), 0);
@@ -466,7 +469,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         pairLink,
       ]);
     }).pipe(
-      Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
+      Effect.provide(layerDesktopClerk(false, [], platform, undefined, undefined, listeners)),
       Effect.provideService(HostProcess.Arguments, ["t3"]),
       Effect.provideService(ElectronApp.ElectronApp, electronApp),
       Effect.provideService(

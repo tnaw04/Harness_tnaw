@@ -22,6 +22,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { getHarnessLinuxScheme } from "../../../../scripts/lib/harness-linux-brand.ts";
 
 export class DesktopLifecycleRelaunchError extends Schema.TaggedError<DesktopLifecycleRelaunchError>()(
   "DesktopLifecycleRelaunchError",
@@ -233,10 +234,17 @@ export const make = DesktopLifecycle.of({
       }
       // Startup already acted on the app link that launched it; passing it on replays it.
       const appLinkPrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}:`;
+      const launcherPrefix = `${getHarnessLinuxScheme(environment.isDevelopment)}:`;
       const args = yield* HostProcess.Arguments;
       yield* electronApp.relaunch({
         execPath: yield* HostProcess.ExecutablePath,
-        args: args.slice(1).filter((arg) => !arg.toLowerCase().startsWith(appLinkPrefix)),
+        args: args.slice(1).filter((arg) => {
+          const lower = arg.toLowerCase();
+          return (
+            !lower.startsWith(appLinkPrefix) &&
+            !(environment.platform === "linux" && lower.startsWith(launcherPrefix))
+          );
+        }),
       });
       yield* electronApp.exit(0);
     }).pipe(

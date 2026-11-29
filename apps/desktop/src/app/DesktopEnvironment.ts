@@ -15,6 +15,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopConfig from "./DesktopConfig.ts";
 import { resolveLinuxDesktopEntryName } from "./DesktopEarlyElectronStartup.ts";
 import { resolveDesktopBaseDir, resolveDesktopStateDir } from "./DesktopStatePaths.ts";
+import { HARNESS_LINUX_BRAND } from "../../../../scripts/lib/harness-linux-brand.ts";
 import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
 
@@ -101,12 +102,15 @@ function resolveDesktopAppStageLabel(input: {
 export function resolveDesktopAppBranding(input: {
   readonly isDevelopment: boolean;
   readonly appVersion: string;
+  readonly platform?: NodeJS.Platform;
 }): DesktopAppBranding {
   const stageLabel = resolveDesktopAppStageLabel(input);
+  const isLinux = input.platform === "linux";
+  const baseName = isLinux ? HARNESS_LINUX_BRAND.displayName : APP_BASE_NAME;
   return {
-    baseName: APP_BASE_NAME,
+    baseName,
     stageLabel,
-    displayName: `${APP_BASE_NAME} (${stageLabel})`,
+    displayName: isLinux && !input.isDevelopment ? baseName : `${baseName} (${stageLabel})`,
   };
 }
 
@@ -160,6 +164,13 @@ const make = Effect.fn("desktop.environment.make")(function* (
     homeDirectory,
     joinPath: path.join,
     t3Home: config.t3Home,
+    ...(input.platform === "linux"
+      ? {
+          linuxDataDirectory: Option.getOrElse(config.xdgDataHome, () =>
+            path.join(homeDirectory, ".local", "share"),
+          ),
+        }
+      : {}),
   });
   const rootDir = path.resolve(input.dirname, "../../..");
   const appRoot = input.isPackaged ? input.appPath : rootDir;
@@ -170,6 +181,7 @@ const make = Effect.fn("desktop.environment.make")(function* (
   const branding = resolveDesktopAppBranding({
     isDevelopment,
     appVersion: input.appVersion,
+    platform: input.platform,
   });
   const displayName = branding.displayName;
   const stateDir = resolveDesktopStateDir({

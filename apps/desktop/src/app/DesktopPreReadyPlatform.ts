@@ -18,6 +18,7 @@ import {
   renderUrlHandlerDesktopEntry,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
+import { getHarnessLinuxScheme } from "../../../../scripts/lib/harness-linux-brand.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 
 export interface DesktopPreReadyCommandLineReader {
@@ -145,6 +146,7 @@ export const make = Effect.gen(function* () {
             displayName: resolveDesktopAppBranding({
               isDevelopment: linux.isDevelopment,
               appVersion: Electron.app.getVersion(),
+              platform: "linux",
             }).displayName,
             execTarget:
               Option.getOrUndefined(
@@ -153,8 +155,13 @@ export const make = Effect.gen(function* () {
                   () => linuxDesktopEntryConfig.appImagePath,
                 ),
               ) ?? process.execPath,
-            scheme: ElectronProtocol.getDesktopScheme(linux.isDevelopment),
-            ...(iconPath === undefined ? {} : { iconPath }),
+            scheme: getHarnessLinuxScheme(linux.isDevelopment),
+            ...(iconPath === undefined
+              ? {}
+              : {
+                  iconPath,
+                  startupWmClass: linux.linuxDesktopEntryName.replace(/\.desktop$/u, ""),
+                }),
           }),
           "utf8",
         );

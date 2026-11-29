@@ -14,6 +14,7 @@ import {
   resolveDesktopStateDir,
   type JoinPath,
 } from "./DesktopStatePaths.ts";
+import { HARNESS_LINUX_BRAND } from "../../../../scripts/lib/harness-linux-brand.ts";
 
 interface EarlyDesktopSettingsInput {
   readonly env: NodeJS.ProcessEnv;
@@ -31,7 +32,7 @@ export interface EarlyLinuxElectronOptions {
 }
 
 export const resolveLinuxDesktopEntryName = (isDevelopment: boolean): string =>
-  isDevelopment ? "com.t3tools.T3Code.Development.desktop" : "com.t3tools.T3Code.desktop";
+  `${HARNESS_LINUX_BRAND.appId}${isDevelopment ? ".dev" : ""}.desktop`;
 
 const trimNonEmpty = (value: string | undefined): string | null => {
   const trimmed = value?.trim();
@@ -58,6 +59,9 @@ function resolveEarlyDesktopSettingsPath(input: {
     homeDirectory: input.homeDirectory,
     joinPath: input.joinPath,
     t3Home,
+    linuxDataDirectory:
+      trimNonEmpty(input.env.XDG_DATA_HOME) ??
+      input.joinPath(input.homeDirectory, ".local", "share"),
   });
   const stateDir = resolveDesktopStateDir({
     baseDir,

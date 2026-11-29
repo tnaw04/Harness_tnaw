@@ -38,6 +38,21 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("uses a Harness launcher and dedicated Linux state by default", () =>
+    Effect.gen(function* () {
+      const env = yield* makeEnvironment(
+        { platform: "linux", homeDirectory: "/home/alice", isPackaged: true },
+        { XDG_DATA_HOME: "/home/alice/data" },
+      );
+      assert.equal(env.displayName, "Harness_tnaw");
+      assert.equal(env.linuxDesktopEntryName, "com.tnaw04.harness.desktop");
+      assert.equal(env.stateDir, "/home/alice/data/harness-tnaw/userdata");
+
+      const custom = yield* makeEnvironment({ platform: "linux" }, { T3CODE_HOME: "/my/harness" });
+      assert.equal(custom.stateDir, "/my/harness/userdata");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({
