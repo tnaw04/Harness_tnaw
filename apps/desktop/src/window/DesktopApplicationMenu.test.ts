@@ -5,7 +5,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type DesktopUpdateCheckResult,
+  type DesktopUpdateState,
+} from "@t3tools/contracts";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -19,6 +23,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
@@ -62,6 +67,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 interface MenuServices {
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
+  readonly savedLanguage?: "en" | null;
 }
 
 const layerElectronDialog = ({ shownMessageBox }: MenuServices) =>
@@ -140,6 +146,16 @@ const configureMenu = (
         Layer.provideMerge(layerElectronDialog(services)),
         Layer.provideMerge(layerElectronApp),
         Layer.provideMerge(
+          Layer.succeed(DesktopClientSettings.DesktopClientSettings, {
+            get: Effect.succeed(
+              services.savedLanguage === null
+                ? Option.none()
+                : Option.some({ ...DEFAULT_CLIENT_SETTINGS, language: "en" }),
+            ),
+            set: () => Effect.die("unexpected settings write"),
+          }),
+        ),
+        Layer.provideMerge(
           DesktopEnvironment.layer({ ...environmentInput, ...environment }).pipe(
             Layer.provide(Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({}))),
           ),
@@ -197,6 +213,26 @@ const checkForUpdatesFromMacMenu = (state: Partial<DesktopUpdateState>) =>
   });
 
 describe("DesktopApplicationMenu", () => {
+  it.effect(
+    "uses Vietnamese for the first menu and restores an explicitly saved English menu",
+    () =>
+      Effect.gen(function* () {
+        const editMenuLabel = (template: readonly Electron.MenuItemConstructorOptions[]) =>
+          template.find(
+            (item) =>
+              Array.isArray(item.submenu) && item.submenu.some((child) => child.role === "undo"),
+          )?.label;
+        const selectedAction = yield* Deferred.make<string>();
+        const firstMenu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(selectedAction, firstMenu, {}, { savedLanguage: null });
+        assert.strictEqual(editMenuLabel(yield* Deferred.await(firstMenu)), "Chỉnh sửa");
+
+        const reopenedMenu = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(selectedAction, reopenedMenu);
+        assert.strictEqual(editMenuLabel(yield* Deferred.await(reopenedMenu)), "Edit");
+      }),
+  );
+
   it.effect("leaves the accelerator to Chromium instead of injecting a paste", () =>
     Effect.gen(function* () {
       const selectedAction = yield* Deferred.make<string>();

@@ -7,9 +7,19 @@ test(
   WEB,
   async ({ t3, app, browser, screen }) => {
     const project = await t3.project("demo");
-    const thread = await t3.thread({ project, title: "Terminal work", messages: ["Start"] });
+    const userMessage = "Keep this message unchanged — kiểm tra.";
+    const thread = await t3.thread({ project, title: "Terminal work", messages: [userMessage] });
     await t3.thread({ project, title: "Other work", messages: ["Start"] });
 
+    await t3.open(thread, { useDefaultLanguage: true });
+    await screen.getByText(userMessage, { exact: true }).waitFor();
+    await t3.open("/settings/general");
+    await screen.getByLabel("Ngôn ngữ", { exact: true }).tap();
+    await screen.getByText("English", { exact: true }).tap();
+    await screen.getByLabel("Language", { exact: true }).waitFor();
+
+    await t3.open(thread);
+    await screen.getByText(userMessage, { exact: true }).waitFor();
     await t3.open("/settings/general");
     await screen.getByLabel("Language", { exact: true }).tap();
     await screen.getByText("日本語", { exact: true }).tap();

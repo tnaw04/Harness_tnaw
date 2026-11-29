@@ -135,6 +135,12 @@ describe("ClientSettings terminal close confirmation", () => {
   });
 });
 
+it("defaults old and new client settings to Vietnamese while preserving explicit English", () => {
+  expect(decodeClientSettings({}).language).toBe("vi");
+  const saved = encodeClientSettings(decodeClientSettings({ language: "en" }));
+  expect(decodeClientSettings(saved).language).toBe("en");
+});
+
 describe("ServerSettings usage price overrides", () => {
   const prices = { inputCostPerMillionTokens: 2, outputCostPerMillionTokens: 8 };
 

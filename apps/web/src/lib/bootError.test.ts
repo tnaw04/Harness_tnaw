@@ -4,12 +4,20 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   type BootErrorEnvironment,
   buildErrorReport,
+  readBootLocale,
   resolveTriageCommand,
   updateActionFor,
 } from "./bootError";
 
 const desktopWith = (getState: () => Promise<DesktopCliCommandState>) =>
   ({ cliCommand: { getState } }) as unknown as DesktopBridge;
+
+it("uses saved English before the i18n runtime starts and defaults new profiles to Vietnamese", async () => {
+  const empty = { getItem: () => null };
+  const english = { getItem: () => JSON.stringify({ language: "en" }) };
+  await expect(readBootLocale(undefined, english, ["vi-VN"])).resolves.toBe("en");
+  await expect(readBootLocale(undefined, empty, ["en-US"])).resolves.toBe("vi");
+});
 
 const notOnPath = (launcherPath: string | null): DesktopCliCommandState => ({
   supported: launcherPath !== null,

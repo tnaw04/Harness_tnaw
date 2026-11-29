@@ -1,5 +1,8 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import { resolveLocale } from "@t3tools/client-runtime/locales";
+import { SUPPORTED_LOCALES } from "../i18n/locales";
 
+const CLIENT_SETTINGS_STORAGE_KEY = "t3code:client-settings:v1";
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
 const DOWNLOAD_URL = "https://t3.codes/download";
 const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
@@ -7,9 +10,78 @@ const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
 const MAX_ERROR_CHARS = 6_000;
-const COPY_BLOCKED = "Copy was blocked. The text is selected so you can copy it manually.";
-const UPDATE_DOWNLOAD_FAILED = "The update download failed. Try Download update again.";
-const UPDATE_INSTALL_FAILED = "The update install failed. Try Restart to update again.";
+// Kept with the bootstrap so these labels survive a failed application chunk.
+const BOOT_COPY = {
+  en: {
+    failed: "Harness_tnaw failed to start",
+    offline: "This browser appears to be offline. Check the connection, then reload.",
+    retry: "Try reloading the page.",
+    reload: "Reload",
+    download: "Download update",
+    downloading: (percent: number) => `Downloading update (${percent}%)`,
+    restart: "Restart to update",
+    downloadFailed: "The update download failed. Try Download update again.",
+    installFailed: "The update install failed. Try Restart to update again.",
+    copyCommand: "Copy command",
+    copied: "Copied",
+    copiedToClipboard: "Copied to clipboard.",
+    copyBlocked: "Copy was blocked. The text is selected so you can copy it manually.",
+    copyShortcut: (shortcut: string) => `Press ${shortcut} to copy`,
+    copyDetails: "Copy error details",
+    more: "More options if it keeps failing",
+    reinstall: "Download and reinstall T3 Code",
+    reinstallNightly: "Download and reinstall the latest nightly build",
+    triage:
+      "Run this on the computer that runs Harness_tnaw. Your agent can check the local logs and help you file a bug report.",
+    review: "Details may include local file paths and names. Check before sharing.",
+    report: "File a bug report on GitHub",
+  },
+  vi: {
+    failed: "Không thể khởi động Harness_tnaw",
+    offline: "Trình duyệt có vẻ đang ngoại tuyến. Kiểm tra kết nối rồi tải lại.",
+    retry: "Hãy thử tải lại trang.",
+    reload: "Tải lại",
+    download: "Tải bản cập nhật",
+    downloading: (percent: number) => `Đang tải bản cập nhật (${percent}%)`,
+    restart: "Khởi động lại để cập nhật",
+    downloadFailed: "Không thể tải bản cập nhật. Hãy thử tải lại.",
+    installFailed: "Không thể cài bản cập nhật. Hãy thử khởi động lại.",
+    copyCommand: "Sao chép lệnh",
+    copied: "Đã sao chép",
+    copiedToClipboard: "Đã sao chép vào bảng tạm.",
+    copyBlocked: "Ứng dụng không thể sao chép. Văn bản đã được chọn để bạn tự sao chép.",
+    copyShortcut: (shortcut: string) => `Nhấn ${shortcut} để sao chép`,
+    copyDetails: "Sao chép chi tiết lỗi",
+    more: "Tùy chọn khác nếu lỗi vẫn tiếp diễn",
+    reinstall: "Tải và cài lại T3 Code",
+    reinstallNightly: "Tải và cài lại bản dựng nightly mới nhất",
+    triage:
+      "Chạy lệnh này trên máy đang chạy Harness_tnaw. Agent có thể kiểm tra nhật ký cục bộ và giúp bạn gửi báo cáo lỗi.",
+    review: "Chi tiết lỗi có thể chứa tên và đường dẫn tệp cục bộ. Hãy kiểm tra trước khi chia sẻ.",
+    report: "Gửi báo cáo lỗi trên GitHub",
+  },
+};
+type BootCopy = (typeof BOOT_COPY)["en" | "vi"];
+
+export async function readBootLocale(
+  bridge: Pick<DesktopBridge, "getClientSettings"> | undefined,
+  storage: Pick<Storage, "getItem"> | undefined,
+  systemLanguages: readonly string[],
+): Promise<"en" | "vi"> {
+  try {
+    const settings = bridge
+      ? await bridge.getClientSettings()
+      : (JSON.parse((storage ?? localStorage).getItem(CLIENT_SETTINGS_STORAGE_KEY) ?? "null") as {
+          readonly language?: unknown;
+        } | null);
+    const preference = typeof settings?.language === "string" ? settings.language : "vi";
+    return resolveLocale(preference, systemLanguages, SUPPORTED_LOCALES, "vi") === "vi"
+      ? "vi"
+      : "en";
+  } catch {
+    return "vi";
+  }
+}
 
 /** The Windows launcher is a `.cmd` run from PowerShell, which needs `&` to run a quoted path. */
 function launcherCommand(launcherPath: string) {
@@ -185,13 +257,16 @@ function copySelection() {
 }
 
 /** Plain http has no Clipboard API, but the legacy copy command still works on a selection. */
-function copyText(target: HTMLElement, onCopied: () => void, onBlocked: (hint: string) => void) {
+function copyText(
+  target: HTMLElement,
+  copy: BootCopy,
+  onCopied: () => void,
+  onBlocked: (hint: string) => void,
+) {
   const fallback = () => {
     selectContents(target);
     if (copySelection()) return onCopied();
-    onBlocked(
-      /Mac|iPhone|iPad/.test(navigator.platform) ? "Press ⌘C to copy" : "Press Ctrl+C to copy",
-    );
+    onBlocked(copy.copyShortcut(/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘C" : "Ctrl+C"));
   };
   const clipboard = window.isSecureContext ? navigator.clipboard : undefined;
   if (typeof clipboard?.writeText !== "function") return fallback();
@@ -203,6 +278,7 @@ function mountUpdateButton(
   button: HTMLButtonElement,
   note: HTMLParagraphElement,
   announce: (text: string) => void,
+  copy: BootCopy,
 ) {
   let action: ReturnType<typeof updateActionFor> = null;
   const render = (state: DesktopUpdateState) => {
@@ -210,16 +286,15 @@ function mountUpdateButton(
     button.hidden = action === null;
     // aria-disabled keeps keyboard focus on the button while the download runs.
     button.setAttribute("aria-disabled", String(action?.kind === "downloading"));
-    if (action?.kind === "download") button.textContent = "Download update";
-    if (action?.kind === "downloading")
-      button.textContent = `Downloading update (${action.percent}%)`;
-    if (action?.kind === "install") button.textContent = "Restart to update";
+    if (action?.kind === "download") button.textContent = copy.download;
+    if (action?.kind === "downloading") button.textContent = copy.downloading(action.percent);
+    if (action?.kind === "install") button.textContent = copy.restart;
     const failure = !action
       ? ""
       : state.errorContext === "download"
-        ? UPDATE_DOWNLOAD_FAILED
+        ? copy.downloadFailed
         : state.errorContext === "install"
-          ? UPDATE_INSTALL_FAILED
+          ? copy.installFailed
           : "";
     if (failure === note.textContent) return;
     note.textContent = failure;
@@ -254,12 +329,15 @@ function mountUpdateButton(
   }
 }
 
-export function showBootError(error: unknown) {
-  console.error("T3 Code failed to start.", error);
+export async function showBootError(error: unknown) {
+  console.error("Harness_tnaw failed to start.", error);
   const bootShell = document.getElementById("boot-shell");
   if (!bootShell) return;
 
   const bridge = window.desktopBridge;
+  const locale = await readBootLocale(bridge, undefined, navigator.languages);
+  const copy = BOOT_COPY[locale];
+  document.documentElement.lang = locale;
   const environment = readEnvironment(bridge);
   const offline = !bridge && navigator.onLine === false;
 
@@ -274,51 +352,44 @@ export function showBootError(error: unknown) {
   };
 
   const message = element("div", {}, [
-    element("h1", { textContent: "T3 Code failed to start" }),
-    element("p", {
-      textContent: offline
-        ? "This browser appears to be offline. Check the connection, then reload."
-        : "We are not sure why. Try a reload first.",
-    }),
+    element("h1", { textContent: copy.failed }),
+    element("p", { textContent: offline ? copy.offline : copy.retry }),
   ]);
   message.setAttribute("role", "alert");
 
   const reload = element("button", {
     id: "boot-error-reload",
     type: "button",
-    textContent: "Reload",
+    textContent: copy.reload,
   });
   reload.addEventListener("click", () => window.location.reload());
   const update = element("button", { id: "boot-error-update", type: "button", hidden: true });
   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
-  if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
+  if (bridge) mountUpdateButton(bridge, update, updateNote, announce, copy);
 
   const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
   const copyCommand = element("button", {
     className: "boot-error-icon",
     type: "button",
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-    title: "Copy command",
+    title: copy.copyCommand,
     innerHTML: COPY_ICON,
   });
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-  copyCommand.setAttribute("aria-label", "Copy command");
+  copyCommand.setAttribute("aria-label", copy.copyCommand);
   copyCommand.addEventListener("click", () =>
     copyText(
       command,
+      copy,
       () => {
         copyCommand.innerHTML = CHECK_ICON;
-        copyCommand.title = "Copied";
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        copyCommand.setAttribute("aria-label", "Copied");
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        announce("Copied to clipboard.");
+        copyCommand.title = copy.copied;
+        copyCommand.setAttribute("aria-label", copy.copied);
+        announce(copy.copiedToClipboard);
       },
       (hint) => {
         copyCommand.textContent = hint;
         copyCommand.title = hint;
         copyCommand.setAttribute("aria-label", hint);
-        announce(COPY_BLOCKED);
+        announce(copy.copyBlocked);
       },
     ),
   );
@@ -331,25 +402,25 @@ export function showBootError(error: unknown) {
     console.warn("Could not describe the startup error.", reportError);
   }
   const details = element("pre", { id: "boot-error-details", tabIndex: 0, textContent: report });
-  const copyDetails = element("button", { type: "button", textContent: "Copy error details" });
+  const copyDetails = element("button", { type: "button", textContent: copy.copyDetails });
   copyDetails.addEventListener("click", () =>
     copyText(
       details,
+      copy,
       () => {
-        copyDetails.textContent = "Copied";
-        // oxlint-disable-next-line t3code/no-untranslated-copy -- boot failure page renders before the i18n runtime loads
-        announce("Copied to clipboard.");
+        copyDetails.textContent = copy.copied;
+        announce(copy.copiedToClipboard);
       },
       (hint) => {
         copyDetails.textContent = hint;
-        announce(COPY_BLOCKED);
+        announce(copy.copyBlocked);
       },
     ),
   );
 
   const issue = new URL(ISSUE_URL);
   issue.searchParams.set("template", "bug_report.yml");
-  issue.searchParams.set("title", "T3 Code failed to start");
+  issue.searchParams.set("title", BOOT_COPY.en.failed);
   issue.searchParams.set("area", "apps/web");
   issue.searchParams.set("version", `${environment.version} (${environment.channel})`);
   issue.searchParams.set("environment", `${environment.surface}, ${environment.platform}`);
@@ -358,33 +429,23 @@ export function showBootError(error: unknown) {
   const nightly = environment.channel === "nightly";
 
   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
-    element("summary", { textContent: "More options if it keeps failing" }),
+    element("summary", { textContent: copy.more }),
     ...(bridge
       ? [
           link(
             nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
-            nightly
-              ? "Download and reinstall the latest nightly build"
-              : "Download and reinstall T3 Code",
+            nightly ? copy.reinstallNightly : copy.reinstall,
           ),
         ]
       : []),
     element("div", {}, [
-      element("p", {
-        textContent:
-          "Run this on the computer that runs T3 Code. Your agent can check the local logs and help you file a bug report.",
-      }),
+      element("p", { textContent: copy.triage }),
       element("div", { id: "boot-error-command" }, [command, copyCommand]),
     ]),
     element("div", {}, [
       details,
-      element("p", {
-        textContent: "Details may include local file paths and names. Check before sharing.",
-      }),
-      element("div", { id: "boot-error-report" }, [
-        copyDetails,
-        link(issue.href, "File a bug report on GitHub"),
-      ]),
+      element("p", { textContent: copy.review }),
+      element("div", { id: "boot-error-report" }, [copyDetails, link(issue.href, copy.report)]),
     ]),
   ]);
 

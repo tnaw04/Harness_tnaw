@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // `test` for web scenarios: e2e's web test plus `t3`, which seeds state and opens the signed-in
 // app. `t3-mobile.ts` is the same for the iOS app.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -57,7 +58,10 @@ export interface T3 extends T3State {
    * Opens the app, signed in, at a path or on a thread `t3.thread` returned. Opening the thread
    * by its link is the reliable way to reach it: a sidebar row covers its own title text.
    */
-  readonly open: (target?: string | T3Thread) => Promise<void>;
+  readonly open: (
+    target?: string | T3Thread,
+    options?: { readonly useDefaultLanguage?: boolean },
+  ) => Promise<void>;
 }
 
 /** e2e's fixtures are promise functions; this is the one place an Effect becomes a promise. */
@@ -275,9 +279,20 @@ export const rpcClient = Effect.fn("scenario.rpcClient")(function* (home: string
 export const test = base.extend<{ t3: T3 }>({
   t3: async ({ app, browser }, use) => {
     const { state, cleanup } = makeState(T3_HOME);
+    let firstOpen = true;
     await use({
       ...state,
-      open: async (target = "/") => {
+      open: async (target = "/", options) => {
+        if (firstOpen && !options?.useDefaultLanguage) {
+          // Existing scenarios use English copy as selectors.
+          await browser.addInitScript(() => {
+            const key = "t3code:client-settings:v1";
+            if (window.origin !== "null" && localStorage.getItem(key) === null) {
+              localStorage.setItem(key, JSON.stringify({ language: "en" }));
+            }
+          });
+        }
+        firstOpen = false;
         await app.open(await runPromise(readPairingPath));
         // The pairing page signs in and then leaves itself. Going anywhere before it has done
         // so cancels the sign-in, and the next page is the pairing page again.

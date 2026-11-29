@@ -1,4 +1,5 @@
 import { resolveLocale } from "@t3tools/client-runtime/locales";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { getTranslationsSnapshot } from "gt-react";
 
 import {
@@ -58,7 +59,7 @@ function applyLanguageSetting(): void {
     getClientSettings().language,
     navigator.languages,
     SUPPORTED_LOCALES,
-    DEFAULT_LOCALE,
+    DEFAULT_CLIENT_SETTINGS.language,
   );
   void whenLocaleReady();
 }
