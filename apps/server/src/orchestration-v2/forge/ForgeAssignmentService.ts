@@ -30,6 +30,14 @@ const decodeRows = Schema.decodeUnknownEffect(
 const encodeSnapshot = Schema.encodeEffect(snapshot);
 const persistenceError = () => new ForgeTeamError({ code: "persistence" });
 const launchBatchSize = 20;
+const isTerminalLaunchCause = Schema.is(
+  Schema.Union([
+    ProjectService.ProjectNotFoundError,
+    Orchestrator.OrchestratorCommandPreviouslyRejectedError,
+    Orchestrator.OrchestratorCommandIdConflictError,
+    Orchestrator.OrchestratorRuntimeModeAboveCeilingError,
+  ]),
+);
 
 function receipt(assignment: ForgeAssignment): ForgeAssignmentReceipt {
   return { assignmentId: assignment.assignmentId, threadId: assignment.threadId };
@@ -173,10 +181,7 @@ export const make = Effect.gen(function* () {
               onFailure: (error) => {
                 if (error._tag === "ThreadManagementProviderInstanceDisabledError")
                   return "failed" as const;
-                return error.cause instanceof ProjectService.ProjectNotFoundError ||
-                  error.cause instanceof Orchestrator.OrchestratorCommandPreviouslyRejectedError ||
-                  error.cause instanceof Orchestrator.OrchestratorCommandIdConflictError ||
-                  error.cause instanceof Orchestrator.OrchestratorRuntimeModeAboveCeilingError
+                return isTerminalLaunchCause(error.cause)
                   ? ("failed" as const)
                   : ("queued" as const);
               },

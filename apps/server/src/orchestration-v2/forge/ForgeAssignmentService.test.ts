@@ -106,7 +106,9 @@ function launchResult(
   return {
     threadId: input.threadId!,
     resumed: true,
-    projection: { runs: [{ ordinal: 1, status }] } as ThreadLaunch.ThreadLaunchResult["projection"],
+    projection: {
+      runs: [{ ordinal: 1, status }],
+    } as unknown as ThreadLaunch.ThreadLaunchResult["projection"],
   };
 }
 
@@ -232,7 +234,7 @@ it.effect(
         yield* launchPending;
         assert.strictEqual((yield* assignments.list(projectId))[0]?.launchStatus, "launched");
         assert.deepStrictEqual(
-          launchInputs.map(({ commandId, threadId }) => [commandId, threadId]),
+          launchInputs.map(({ commandId, threadId }) => [String(commandId), String(threadId)]),
           Array.from({ length: 4 }, () => [`forge:${accepted.assignmentId}`, accepted.threadId]),
         );
       }),
