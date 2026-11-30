@@ -26,9 +26,9 @@ const writeExecutable = (path: string, content: string) => {
   NodeFS.writeFileSync(path, content, { mode: 0o755 });
 };
 
-const writeShim = (root: string, target: CliShimTarget, command: "t3" | "harness" = "t3") => {
-  const shim = NodePath.join(root, "bin", command);
-  writeExecutable(shim, renderCliShim({ target, shimPath: shim, t3Home: `${root}/home`, command }));
+const writeShim = (root: string, target: CliShimTarget) => {
+  const shim = NodePath.join(root, "bin", "t3");
+  writeExecutable(shim, renderCliShim({ target, shimPath: shim, t3Home: `${root}/home` }));
   return shim;
 };
 
@@ -41,7 +41,7 @@ const run = (shim: string, args: ReadonlyArray<string>, env: NodeJS.ProcessEnv =
 const REPORTER =
   '#!/bin/sh\necho "node=$ELECTRON_RUN_AS_NODE cli=$T3CODE_CLI_PATH home=$T3CODE_HOME appimage=$APPIMAGE"\nprintf "%s\\n" "$@"\nexit 3\n';
 
-const fakeAppImage = (canMount = true, app = REPORTER, command: "t3" | "harness" = "t3") => {
+const fakeAppImage = (canMount = true, app = REPORTER) => {
   const root = tempRoot();
   const image = NodePath.join(root, "image");
   writeExecutable(NodePath.join(image, "t3code"), app);
@@ -62,7 +62,7 @@ const fakeAppImage = (canMount = true, app = REPORTER, command: "t3" | "harness"
       "",
     ].join("\n"),
   );
-  const shim = writeShim(root, { kind: "appimage", appImage, executableName: "t3code" }, command);
+  const shim = writeShim(root, { kind: "appimage", appImage, executableName: "t3code" });
   return { root, image, appImage, shim };
 };
 
@@ -148,23 +148,6 @@ describe("renderCliShim", () => {
     expect(result.stdout).toMatch(
       /squashfs-root\/resources\/app\.asar\/apps\/server\/dist\/bin\.mjs/,
     );
-  });
-
-  it("passes Harness arguments to the AppImage CLI for this desktop profile", () => {
-    const { appImage, root, shim } = fakeAppImage(false, REPORTER, "harness");
-    const result = run(shim, ["-p", "say 'hello' and $goodbye", "--json"], {
-      T3CODE_HOME: `${root}/another-profile`,
-    });
-    expect(result.status).toBe(3);
-    expect(result.stdout).toContain(`cli=${shim} home=${root}/home appimage=${appImage}`);
-    expect(result.stdout.split("\n").slice(1)).toEqual([
-      expect.stringMatching(/squashfs-root\/resources\/app\.asar\/apps\/server\/dist\/bin\.mjs$/),
-      "__harness",
-      "-p",
-      "say 'hello' and $goodbye",
-      "--json",
-      "",
-    ]);
   });
 
   // The server skips its compile cache only under APPIMAGE; each mount path is new.
