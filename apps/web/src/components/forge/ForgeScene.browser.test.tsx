@@ -183,4 +183,48 @@ describe("ForgeScene and ForgePage", () => {
     const assignBtn = screen.getByRole("button", { name: /Assign task|Giao việc/i });
     await expect.element(assignBtn).toBeDisabled();
   });
+
+  it("opens and stops a waiting session, then retries that assignment after it fails", async () => {
+    await page.viewport(1280, 800);
+    const member = createForgeDemoFixtures().members[0]!;
+    const session = {
+      id: "waiting-assignment",
+      threadId: "waiting-thread",
+      title: "Kiểm tra",
+      goal: "Review the diff",
+      status: "awaiting_approval" as const,
+      threadAvailable: true,
+      updatedAt: "2026-11-30T10:00:00Z",
+    };
+    const onOpenThread = vi.fn();
+    const onStopSession = vi.fn();
+    const onRetrySession = vi.fn();
+    const callbacks = { onOpenThread, onStopSession, onRetrySession };
+    await using screen = await render(
+      <ForgePage
+        projectName="Test"
+        members={[{ ...member, sessions: [session] }]}
+        handoffs={[]}
+        {...callbacks}
+      />,
+      { router: "/forge" },
+    );
+    await expect.element(screen.getByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Review request" }));
+    expect(onOpenThread).toHaveBeenCalledWith(session.threadId, "approval");
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStopSession).toHaveBeenCalledWith(expect.objectContaining({ id: member.id }), session);
+
+    const failed = { ...session, status: "error" as const };
+    await screen.rerender(
+      <ForgePage
+        projectName="Test"
+        members={[{ ...member, sessions: [failed] }]}
+        handoffs={[]}
+        {...callbacks}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetrySession).toHaveBeenCalledWith(expect.objectContaining({ id: member.id }), failed);
+  });
 });

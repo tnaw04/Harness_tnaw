@@ -26,6 +26,7 @@ export interface ForgeMemberSessionItem {
   readonly updatedAt: string;
   readonly errorMessage?: string | null;
   readonly hasDiff?: boolean;
+  readonly threadAvailable?: boolean;
   readonly pendingActionLabel?: string | null;
   readonly retryOf?: string | null;
 }
@@ -197,6 +198,10 @@ const ACTIVE_STATUS_PRIORITY: readonly ForgeMemberActivityStatus[] = [
   "waiting_subtask",
   "starting",
 ];
+
+export function isForgeSessionActive(status: ForgeMemberActivityStatus): boolean {
+  return ACTIVE_STATUS_PRIORITY.includes(status);
+}
 
 export function resolveAggregatedMemberStatus(
   sessions: readonly ForgeMemberSessionItem[],

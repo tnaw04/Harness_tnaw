@@ -41,6 +41,17 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
     tag: WS_METHODS.forgeReadProject,
     staleTimeMs: 5_000,
     idleTtlMs: 60_000,
+    refreshIntervalMs: 1_500,
+    isFinal: (project) =>
+      project.assignments.every((assignment) => assignment.launchStatus !== "queued"),
+  });
+  const assign = createEnvironmentRpcCommand(runtime, {
+    label: "forge:assign",
+    tag: WS_METHODS.forgeAssign,
+    onSettled: ({ environmentId, input }, registry) =>
+      Effect.sync(() =>
+        registry.refresh(readProject({ environmentId, input: { projectId: input.projectId } })),
+      ),
   });
   const upsertMember = createEnvironmentRpcCommand(runtime, {
     label: "forge:upsert-member",
@@ -68,5 +79,5 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
         registry.refresh(readProject({ environmentId, input: { projectId: input.projectId } })),
       ),
   });
-  return { readProject, confirmedMembersAtom, upsertMember, archiveMember };
+  return { readProject, confirmedMembersAtom, upsertMember, archiveMember, assign };
 }

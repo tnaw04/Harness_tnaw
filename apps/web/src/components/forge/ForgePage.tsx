@@ -29,6 +29,7 @@ import {
 } from "./ForgeScene";
 import {
   FORGE_SPRITE_CATALOG,
+  isForgeSessionActive,
   type ForgeMemberSessionItem,
   type ForgeRoomSyncState,
   type ForgeSceneHandoff,
@@ -175,10 +176,8 @@ function ForgeMemberDetailContent({
     member.sessions.find((session) => session.id === selectedSessionId) ??
     member.sessions[0] ??
     null;
-  const isBusy =
-    activeSession?.status === "running" ||
-    activeSession?.status === "starting" ||
-    activeSession?.status === "waiting_subtask";
+  const isBusy = activeSession !== null && isForgeSessionActive(activeSession.status);
+  const threadAvailable = activeSession?.threadAvailable !== false;
 
   return (
     <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 text-forge-ink">
@@ -233,7 +232,7 @@ function ForgeMemberDetailContent({
             <T>Assign task</T>
           </Button>
         ) : null}
-        {activeSession && isBusy ? (
+        {activeSession && isBusy && threadAvailable && onStopSession ? (
           <Button
             size="sm"
             variant="destructive-outline"
@@ -244,7 +243,7 @@ function ForgeMemberDetailContent({
             <T>Stop</T>
           </Button>
         ) : null}
-        {activeSession && !isBusy ? (
+        {activeSession && !isBusy && onRetrySession ? (
           <Button
             size="sm"
             variant="outline"
@@ -314,7 +313,7 @@ function ForgeMemberDetailContent({
               ) : null}
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {activeSession.status === "awaiting_approval" ? (
+              {threadAvailable && onOpenThread && activeSession.status === "awaiting_approval" ? (
                 <Button
                   size="xs"
                   variant="warning-outline"
@@ -323,7 +322,7 @@ function ForgeMemberDetailContent({
                   <T>Review request</T>
                 </Button>
               ) : null}
-              {activeSession.status === "awaiting_input" ? (
+              {threadAvailable && onOpenThread && activeSession.status === "awaiting_input" ? (
                 <Button
                   size="xs"
                   variant="warning-outline"
@@ -332,15 +331,17 @@ function ForgeMemberDetailContent({
                   <T>Reply</T>
                 </Button>
               ) : null}
-              <Button
-                size="xs"
-                variant="outline"
-                onClick={() => onOpenThread?.(activeSession.threadId, "chat")}
-              >
-                <MessageSquareIcon />
-                <T>Open session</T>
-              </Button>
-              {activeSession.hasDiff ? (
+              {threadAvailable && onOpenThread ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => onOpenThread?.(activeSession.threadId, "chat")}
+                >
+                  <MessageSquareIcon />
+                  <T>Open session</T>
+                </Button>
+              ) : null}
+              {threadAvailable && onOpenThread && activeSession.hasDiff ? (
                 <Button
                   size="xs"
                   variant="outline"

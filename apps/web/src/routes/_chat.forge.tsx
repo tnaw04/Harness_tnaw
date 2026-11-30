@@ -1,9 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedProjectKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 import { createForgeTeamAtoms, mergeForgeMembers } from "@t3tools/client-runtime/state/projects";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  ForgeAssignmentId,
+  ThreadId,
   isForgeProviderReady,
   resolveProjectProviderInstanceEnabled,
   type EnvironmentId,
@@ -19,11 +25,19 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useProviderWorkspaceSnapshotRefresh } from "../components/chat/useProviderWorkspaceSnapshotRefresh";
+import { ForgeAssignDialog } from "../components/forge/ForgeAssignDialog";
 import { ForgePage } from "../components/forge/ForgePage";
 import { ForgeTeamDialog } from "../components/forge/ForgeTeamDialog";
-import type { ForgeSceneMember } from "../components/forge/forgeSceneState";
+import {
+  isForgeSessionActive,
+  resolveAggregatedMemberStatus,
+  type ForgeMemberSessionItem,
+  type ForgeSceneMember,
+} from "../components/forge/forgeSceneState";
+import { toForgeAssignmentSession } from "../components/forge/forgeAssignmentView";
 import { Button } from "../components/ui/button";
 import { SidebarInset } from "../components/ui/sidebar";
+import { toastManager } from "../components/ui/toast";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { isElectron } from "../env";
 import {
@@ -33,6 +47,7 @@ import {
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { formatProviderDriverKindLabel } from "../providerModels";
+import { useRightPanelStore } from "../rightPanelStore";
 import {
   useAllEnvironmentShellsBootstrapped,
   useProjects,
@@ -40,7 +55,10 @@ import {
 } from "../state/entities";
 import { useEnvironments, useEnvironmentProviders } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
+import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
+import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { buildThreadRouteParams } from "../threadRoutes";
 
 const forgeTeam = createForgeTeamAtoms(connectionAtomRuntime);
 const noTeamPermission = Atom.make(false).pipe(Atom.withLabel("forge:no-project-permission"));
@@ -69,6 +87,13 @@ function ForgeRouteView() {
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const [editingProject, setEditingProject] = useState<string | null>(null);
+  const [taskDraft, setTaskDraft] = useState<{
+    projectKey: string;
+    member: ForgeMember;
+    providerLabel: string;
+    modelLabel: string;
+    previous?: ForgeMemberSessionItem;
+  } | null>(null);
   const [rememberedProject, rememberProject] = useLocalStorage(
     LAST_USED_PROJECT_STORAGE_KEY,
     null,
@@ -116,13 +141,40 @@ function ForgeRouteView() {
   const canEdit = useAtomValue(
     project ? forgeTeam.upsertMember.permissionAtom(project.environmentId) : noTeamPermission,
   );
+  const canAssign = useAtomValue(
+    project ? forgeTeam.assign.permissionAtom(project.environmentId) : noTeamPermission,
+  );
   const upsert = useAtomCommand(forgeTeam.upsertMember, { reportFailure: false });
   const archive = useAtomCommand(forgeTeam.archiveMember, { reportFailure: false });
+  const assign = useAtomCommand(forgeTeam.assign, { reportFailure: false });
+  const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
   const confirmed = useAtomValue(
     project ? forgeTeam.confirmedMembersAtom(project.environmentId, project.id) : noTeamMembers,
   );
   const connected = environment?.connection.phase === "connected";
   const members = mergeForgeMembers(query.data?.members ?? [], confirmed);
+  const threadsById = new Map(
+    threads
+      .filter(
+        (thread) =>
+          thread.environmentId === project?.environmentId && thread.projectId === project.id,
+      )
+      .map((thread) => [thread.id, thread]),
+  );
+  const sessionsByMember = new Map<string, ForgeMemberSessionItem[]>();
+  const launchFailure = gt("Could not start the assigned session.");
+  for (const assignment of query.data?.assignments ?? []) {
+    const session = toForgeAssignmentSession(
+      assignment,
+      threadsById.get(assignment.threadId),
+      launchFailure,
+    );
+    const sessions = sessionsByMember.get(assignment.member.id);
+    if (sessions) sessions.push(session);
+    else sessionsByMember.set(assignment.member.id, [session]);
+  }
   const workspaceInstances = new Set(
     members
       .filter((member) => member.archivedAt === null)
@@ -137,6 +189,8 @@ function ForgeRouteView() {
     const available = availableProviders.find((entry) => entry.instanceId === instanceId);
     const modelEntry = provider?.models.find((entry) => entry.slug === model);
     const configured = available !== undefined && modelEntry !== undefined;
+    const sessions = sessionsByMember.get(member.id) ?? [];
+    const configError = configured ? null : gt("The selected provider or model is unavailable.");
     return {
       id: member.id,
       name: member.name,
@@ -147,11 +201,11 @@ function ForgeRouteView() {
         provider?.displayName ??
         (provider ? formatProviderDriverKindLabel(provider.driver) : instanceId),
       modelLabel: modelEntry?.name ?? model,
-      status: configured ? "idle" : "misconfigured",
+      status: resolveAggregatedMemberStatus(sessions, configError),
       archivedAt: member.archivedAt,
-      sessions: [],
-      activeSessionCount: 0,
-      ...(configured ? {} : { configError: gt("The selected provider or model is unavailable.") }),
+      sessions,
+      activeSessionCount: sessions.filter((session) => isForgeSessionActive(session.status)).length,
+      configError,
     };
   });
   const area = workspaceAreaProps("home", 1, gt("The Forge"));
@@ -162,6 +216,18 @@ function ForgeRouteView() {
     void navigate({
       to: "/settings/providers",
       search: { environmentId: project.environmentId, ...(instanceId ? { instanceId } : {}) },
+    });
+  }
+
+  function openTaskDraft(member: ForgeSceneMember, previous?: ForgeMemberSessionItem) {
+    const configured = members.find((entry) => entry.id === member.id && entry.archivedAt === null);
+    if (!selected || !configured) return;
+    setTaskDraft({
+      projectKey: selected.key,
+      member: configured,
+      providerLabel: member.providerLabel,
+      modelLabel: member.modelLabel,
+      ...(previous === undefined ? {} : { previous }),
     });
   }
 
@@ -179,6 +245,7 @@ function ForgeRouteView() {
               onChange={(event) => {
                 const key = event.currentTarget.value;
                 setEditingProject(null);
+                setTaskDraft(null);
                 rememberProject(key);
                 void navigate({ to: "/forge", search: { project: key } });
               }}
@@ -227,6 +294,29 @@ function ForgeRouteView() {
             members.find((entry) => entry.id === member.id)?.modelSelection.instanceId,
           );
         }}
+        {...(canAssign
+          ? {
+              onAssignMember: (member: ForgeSceneMember) => openTaskDraft(member),
+              onRetrySession: openTaskDraft,
+              onStopSession: (_member: ForgeSceneMember, session: ForgeMemberSessionItem) => {
+                if (!project) return;
+                void interruptTurn({
+                  environmentId: project.environmentId,
+                  input: { threadId: ThreadId.make(session.threadId) },
+                }).then((result) => {
+                  if (result._tag === "Failure") {
+                    toastManager.add({ type: "error", title: gt("Could not stop the session.") });
+                  }
+                });
+              },
+            }
+          : {})}
+        onOpenThread={(threadId, mode) => {
+          if (!project) return;
+          const ref = scopeThreadRef(project.environmentId, ThreadId.make(threadId));
+          if (mode === "diff") useRightPanelStore.getState().open(ref, "diff");
+          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+        }}
         onOpenSessions={() =>
           void navigate({
             to: "/",
@@ -235,6 +325,31 @@ function ForgeRouteView() {
         }
         onOpenSettings={() => void navigate({ to: "/settings/general" })}
       />
+      {selected && project && taskDraft?.projectKey === selected.key ? (
+        <ForgeAssignDialog
+          member={taskDraft.member}
+          providerLabel={taskDraft.providerLabel}
+          modelLabel={taskDraft.modelLabel}
+          workspaceRoot={project.workspaceRoot}
+          enabled={connected && canAssign && query.isSuccess}
+          {...(taskDraft.previous
+            ? {
+                initialBrief: taskDraft.previous.goal,
+                retryOf: ForgeAssignmentId.make(taskDraft.previous.id),
+              }
+            : {})}
+          onClose={() => setTaskDraft(null)}
+          onAssign={async (input) => {
+            const result = await assign({ environmentId: project.environmentId, input });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            return result.value;
+          }}
+          onAccepted={() => {
+            setTaskDraft(null);
+            toastManager.add({ type: "success", title: gt("Task added to the queue.") });
+          }}
+        />
+      ) : null}
       {project && connected
         ? [...workspaceInstances].map((instanceId) => (
             <ForgeWorkspaceModelProbe
