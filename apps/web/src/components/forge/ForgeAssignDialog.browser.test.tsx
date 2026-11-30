@@ -24,6 +24,8 @@ const member: ForgeMember = {
   archivedAt: null,
 };
 
+const recipient = { member, providerLabel: "Claude", modelLabel: "Claude Review" };
+
 it("previews the chosen bot and reuses its request ID after a transport failure", async () => {
   const receipt = {
     assignmentId: ForgeAssignmentId.make("assignment-one"),
@@ -36,9 +38,8 @@ it("previews the chosen bot and reuses its request ID after a transport failure"
   const accepted = vi.fn();
   await using _screen = await render(
     <ForgeAssignDialog
-      member={member}
-      providerLabel="Claude"
-      modelLabel="Claude Review"
+      recipients={[recipient]}
+      initialMemberId={member.id}
       workspaceRoot="/tmp/forge-project"
       enabled
       onClose={() => undefined}
@@ -64,4 +65,72 @@ it("previews the chosen bot and reuses its request ID after a transport failure"
     expectedMemberRevision: member.revision,
     brief: "Kiểm tra phần thay đổi",
   });
+});
+
+it("retries a prior assignment with another recipient and keeps one request ID per recipient and brief", async () => {
+  const replacement: ForgeMember = {
+    ...member,
+    id: ForgeMemberId.make("implementation-bot"),
+    name: "Bot triển khai",
+    roleLabel: "Implementer",
+    instructions: "Triển khai thay đổi đã duyệt.",
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+    revision: 6,
+  };
+  const previous = ForgeAssignmentId.make("failed-assignment");
+  const assign = vi.fn(async (_input: ForgeAssignInput) => {
+    throw new Error("Connection lost");
+  });
+  await using _screen = await render(
+    <ForgeAssignDialog
+      recipients={[recipient, { member: replacement, providerLabel: "Codex", modelLabel: "GPT-5.4" }]}
+      initialMemberId={member.id}
+      workspaceRoot="/tmp/forge-project"
+      initialBrief="Kiểm tra phần thay đổi"
+      retryOf={previous}
+      enabled
+      onClose={() => undefined}
+      onAssign={assign}
+      onAccepted={() => undefined}
+    />,
+  );
+  const dialog = page.getByRole("dialog");
+  const picker = dialog.getByRole("combobox", { name: "Recipient" });
+  const brief = dialog.getByRole("textbox", { name: "Task brief" });
+  const send = dialog.getByRole("button", { name: "Send task" });
+  const alert = dialog.getByRole("alert");
+  await expect.element(picker).toHaveValue(member.id);
+  await expect.element(brief).toHaveValue("Kiểm tra phần thay đổi");
+  await userEvent.click(send);
+  await expect.element(alert).toBeVisible();
+
+  await picker.selectOptions(replacement.id);
+  await expect.element(dialog.getByText(/Implementer · Codex · GPT-5.4/u)).toBeVisible();
+  await expect.element(dialog.getByText("Triển khai thay đổi đã duyệt.")).toBeVisible();
+  await userEvent.click(send);
+  await expect.element(alert).toBeVisible();
+  await userEvent.click(send);
+  await expect.element(alert).toBeVisible();
+
+  await userEvent.fill(brief, "Triển khai phần thay đổi");
+  await userEvent.click(send);
+  await expect.element(alert).toBeVisible();
+  await picker.selectOptions(member.id);
+  await userEvent.fill(brief, "Kiểm tra phần thay đổi");
+  await userEvent.click(send);
+  await expect.element(alert).toBeVisible();
+
+  const [original, changedRecipient, repeated, changedBrief, returned] = assign.mock.calls.map(
+    ([input]) => input,
+  );
+  expect(changedRecipient).toMatchObject({
+    memberId: replacement.id,
+    expectedMemberRevision: 6,
+    brief: "Kiểm tra phần thay đổi",
+    retryOf: previous,
+  });
+  expect(changedRecipient?.requestId).not.toBe(original?.requestId);
+  expect(repeated).toEqual(changedRecipient);
+  expect(changedBrief?.requestId).not.toBe(changedRecipient?.requestId);
+  expect(returned).toEqual(original);
 });

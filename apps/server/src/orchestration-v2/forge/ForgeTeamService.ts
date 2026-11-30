@@ -9,8 +9,10 @@ import {
   type ForgeUpsertMemberInput,
   type ProjectId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -129,6 +131,18 @@ export const make = Effect.gen(function* () {
     return member;
   });
 
+  const resolveDelegationMember = Effect.fn("forge.resolveDelegationMember")(function* (
+    projectId: ProjectId,
+    id: ForgeMemberId,
+  ) {
+    yield* projectFor(projectId);
+    const member = yield* currentMember(projectId, id);
+    if (member.archivedAt !== null) {
+      return yield* new ForgeTeamError({ code: "member_archived" });
+    }
+    return member;
+  });
+
   const upsertMember = Effect.fn("forge.upsertMember")(function* (input: ForgeUpsertMemberInput) {
     const project = yield* projectFor(input.projectId);
     if (input.id !== undefined) yield* requireCurrentRevision(input);
@@ -188,5 +202,11 @@ export const make = Effect.gen(function* () {
     return yield* persistenceError();
   });
 
-  return { readProject, upsertMember, archiveMember, resolveMember };
+  return { readProject, upsertMember, archiveMember, resolveMember, resolveDelegationMember };
 });
+
+export class ForgeTeam extends Context.Service<ForgeTeam, Effect.Success<typeof make>>()(
+  "t3/orchestration-v2/forge/ForgeTeamService/ForgeTeam",
+) {}
+
+export const layer = Layer.effect(ForgeTeam, make);

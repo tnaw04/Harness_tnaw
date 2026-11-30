@@ -34,6 +34,11 @@ export const ForgeMember = Schema.Struct({
 });
 export type ForgeMember = typeof ForgeMember.Type;
 
+export const ForgeMemberIdentity = Schema.Struct({
+  id: ForgeMember.fields.id,
+  name: ForgeMember.fields.name,
+});
+
 export const isForgeProviderReady = (provider: ServerProvider): boolean =>
   isProviderAvailable(provider) &&
   provider.enabled &&

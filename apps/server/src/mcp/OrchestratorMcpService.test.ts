@@ -5,6 +5,8 @@ import {
   CommandId,
   ContextTransferId,
   EnvironmentId,
+  ForgeMemberId,
+  ForgeTeamError,
   GitCommandError,
   isLiveSubagentShell,
   MessageId,
@@ -79,6 +81,8 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ForgeTeam from "../orchestration-v2/forge/ForgeTeamService.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -1635,6 +1639,150 @@ describe("OrchestratorMcpService provider resolution", () => {
     runtimeRequests: [],
     turnItems: [],
   } as unknown as OrchestrationV2ThreadProjection;
+
+  it.effect(
+    "delegates to the chosen Forge member and replays its accepted task after archival",
+    () =>
+      Effect.gen(function* () {
+        const firstId = ForgeMemberId.make("writer");
+        const selectedId = ForgeMemberId.make("reviewer");
+        const foreignId = ForgeMemberId.make("other-project");
+        const archivedId = ForgeMemberId.make("archived");
+        const modelSelection = { instanceId: codexInstanceId, model: "gpt-5.4" };
+        const member = (id: ForgeMemberId, archivedAt: string | null = null) => ({
+          id,
+          projectId,
+          name: id,
+          roleLabel: "Reviewer",
+          instructions: `Instructions for ${id}`,
+          spriteId: "iron" as const,
+          modelSelection,
+          revision: 1,
+          archivedAt,
+        });
+        const whenArchived = "2026-09-13T00:00:00.000Z";
+        let archived = false;
+        let accepted: OrchestrationV2StoredEvent | undefined;
+        let dispatchCount = 0;
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ForgeTeam.ForgeTeam)({
+            readProject: ({ projectId: id }) => {
+              assert.equal(id, projectId);
+              return Effect.succeed({
+                projectId,
+                members: [member(firstId), member(selectedId), member(archivedId, whenArchived)],
+              });
+            },
+            resolveDelegationMember: (id, memberId) => {
+              assert.equal(id, projectId);
+              if (memberId === foreignId)
+                return Effect.fail(new ForgeTeamError({ code: "member_not_found" }));
+              if (memberId === archivedId || archived)
+                return Effect.fail(new ForgeTeamError({ code: "member_archived" }));
+              return Effect.succeed(member(memberId));
+            },
+          }),
+          Layer.mock(EventSink.EventSinkV2)({
+            readByCommandId: ({ commandId }) =>
+              accepted?.commandId === commandId ? Stream.succeed(accepted) : Stream.empty,
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: (id) => Effect.succeed(accepted?.commandId === id),
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                threadId === parentThreadId
+                  ? parentProjection(
+                      accepted?.event.type === "subagent.updated" ? [accepted.event.payload] : [],
+                    )
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                assert.equal(command.type, "delegated_task.request");
+                if (command.type !== "delegated_task.request")
+                  throw new Error("Expected delegation");
+                assert.deepEqual(command.forgeMember, { id: selectedId, name: selectedId });
+                assert.equal(command.task, "Instructions for reviewer\n\nReview the change.");
+                assert.equal(command.modelSelection.instanceId, codexInstanceId);
+                assert.equal(command.modelSelection.model, "gpt-5.4");
+                dispatchCount++;
+                accepted = {
+                  commandId: command.commandId,
+                  sequence: 1,
+                  event: {
+                    type: "subagent.updated",
+                    payload: {
+                      id: taskId,
+                      threadId: parentThreadId,
+                      origin: "app_owned",
+                      childThreadId,
+                      providerInstanceId: codexInstanceId,
+                      driver: "codex",
+                      model: "gpt-5.4",
+                      status: "running",
+                      result: null,
+                      forgeMember: command.forgeMember,
+                    },
+                  },
+                } as OrchestrationV2StoredEvent;
+                return { sequence: 1, storedEvents: [accepted] } as never;
+              }),
+          }),
+          providerRegistryLayer([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
+            }),
+          ]),
+          adapterRegistryLayer([codexInstanceId]),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+          ServerSettings.layerTest(),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const capabilities = yield* service.capabilities(scope);
+          assert.deepEqual(
+            capabilities.forgeMembers?.map((entry) => entry.id),
+            [firstId, selectedId],
+          );
+          const request = { task: "Review the change.", clientRequestId: "forge-review" };
+          for (const id of [foreignId, archivedId]) {
+            const denied = yield* service
+              .delegateTask(scope, {
+                ...request,
+                target: { forgeMemberId: id },
+              })
+              .pipe(Effect.flip);
+            assert.equal(denied.code, "invalid_request");
+          }
+          const conflict = yield* service
+            .delegateTask(scope, {
+              ...request,
+              target: { forgeMemberId: selectedId, model: "gpt-5.4" },
+            })
+            .pipe(Effect.flip);
+          assert.equal(conflict.code, "invalid_request");
+          const result = yield* service.delegateTask(scope, {
+            ...request,
+            target: { forgeMemberId: selectedId },
+          });
+          assert.equal(result.childThreadId, childThreadId);
+          archived = true;
+          const retry = yield* service.delegateTask(scope, {
+            ...request,
+            target: { forgeMemberId: selectedId },
+          });
+          assert.equal(retry.taskId, result.taskId);
+          assert.equal(dispatchCount, 1);
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
+      }),
+  );
 
   it.effect.each([
     "parent completion",

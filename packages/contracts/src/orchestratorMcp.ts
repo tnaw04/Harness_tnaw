@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 import { AuthMcpClientAccess } from "./auth.ts";
+import { ForgeMember, ForgeMemberId, ForgeMemberIdentity } from "./agentForge.ts";
 import {
   ContextTransferId,
   EnvironmentId,
@@ -128,6 +129,16 @@ export const OrchestratorMcpTarget = Schema.Struct({
 });
 export type OrchestratorMcpTarget = typeof OrchestratorMcpTarget.Type;
 
+const OrchestratorMcpDelegateTarget = OrchestratorMcpTarget.mapFields((fields) => ({
+  ...fields,
+  forgeMemberId: Schema.optional(
+    ForgeMemberId.annotate({
+      description:
+        "Member id from this project's forgeMembers in orchestrator_capabilities. The member supplies the provider, model, options, and role instructions.",
+    }),
+  ),
+}));
+
 export const OrchestratorMcpRuntimeMode = Schema.Union([Schema.Literal("inherit"), RuntimeMode]);
 export type OrchestratorMcpRuntimeMode = typeof OrchestratorMcpRuntimeMode.Type;
 
@@ -172,7 +183,10 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
-    Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),
+    Schema.Union([
+      OrchestratorMcpDelegateTarget,
+      Schema.fromJsonString(OrchestratorMcpDelegateTarget),
+    ]),
   ),
   title: Schema.optional(OrchestratorMcpTitle),
   role: Schema.optional(OrchestratorMcpTaskRole),
@@ -694,6 +708,15 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
   providers: Schema.Array(OrchestratorMcpProviderCapability),
+  forgeMembers: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        ...ForgeMemberIdentity.fields,
+        roleLabel: ForgeMember.fields.roleLabel,
+        modelSelection: ForgeMember.fields.modelSelection,
+      }),
+    ),
+  ),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,
     asyncPolling: Schema.Boolean,
