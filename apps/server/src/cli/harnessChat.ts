@@ -86,7 +86,10 @@ export function createHarnessInput(editor: NodeReadline.Interface) {
       }
       // Readline is already consuming stdin. Ignore lines submitted while no question was active,
       // and clear a partial line before displaying a new question.
-      if (editor.line) editor.write(null, { ctrl: true, name: "u" });
+      // Reset both of Node's editable fields together, including in TERM=dumb.
+      const buffer = editor as { line: string; cursor: number };
+      buffer.line = "";
+      buffer.cursor = 0;
       editor.question(hint, (answer) => resume(Effect.succeed(answer)));
     }).pipe(Effect.raceFirst(Deferred.await(closed).pipe(Effect.as(null))));
   return { ask, closed: Deferred.await(closed) };

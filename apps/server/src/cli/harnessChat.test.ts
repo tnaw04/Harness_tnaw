@@ -78,6 +78,31 @@ describe("Harness chat", () => {
     }),
   );
 
+  it.effect.each(["xterm", "dumb"])(
+    "clears partially typed input before approval in TERM=%s",
+    (term) =>
+      Effect.gen(function* () {
+        vi.stubEnv("TERM", term);
+        const source = new NodeStream.PassThrough();
+        const output = new NodeStream.PassThrough();
+        const editor = NodeReadline.createInterface({ input: source, output, terminal: true });
+        try {
+          const input = createHarnessInput(editor);
+          editor.write("1");
+          editor.write(null, { name: "home" });
+          if (term === "xterm") expect(editor.cursor).toBe(0);
+          expect(editor.line).toBe("1");
+          output.once("data", () => {
+            queueMicrotask(() => editor.write(null, { name: "return" }));
+          });
+          expect(yield* input.ask("Approval > ")).toBe("");
+        } finally {
+          editor.close();
+          vi.unstubAllEnvs();
+        }
+      }),
+  );
+
   it.effect.each([false, true])(
     "answers the exact approval when the details arrive late = %s",
     (late) =>
