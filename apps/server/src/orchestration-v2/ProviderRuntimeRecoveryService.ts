@@ -280,6 +280,7 @@ export const make = Effect.gen(function* () {
       const projection = yield* rewindUnacceptedRuns(stored);
       let runs = [] as Array<OrchestrationV2ThreadProjection["runs"][number]>;
       for (const run of nonterminalRuns(projection)) {
+        if (run.status === "preparing" && run.id === projection.pendingForgeRunId) continue;
         if (run.status === "waiting") {
           const checkpointEffects = yield* outbox
             .listByCommandId(CommandId.make(`command:effect:checkpoint.capture:${run.id}`))

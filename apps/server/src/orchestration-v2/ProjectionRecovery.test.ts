@@ -139,6 +139,63 @@ const createRun = Effect.fn(function* (
 });
 
 it.effect.each(["startup", "shutdown"] as const)(
+  "%s preserves only the preparing run claimed by a queued Forge assignment",
+  (trigger) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const eventStore = yield* EventStore.EventStoreV2;
+      const sql = yield* SqlClient.SqlClient;
+      const now = yield* DateTime.now;
+      const threadId = yield* createThread(`forge-owned:${trigger}`);
+      const unrelated = yield* createThread(`forge-unrelated:${trigger}`);
+      const preparing = { startedAt: null, workspacePreparation: { type: "root" } } as const;
+      const initial = yield* createRun(threadId, "preparing", preparing);
+      const later = yield* createRun(threadId, "preparing", { ...preparing, ordinal: 2 });
+      const unrelatedRun = yield* createRun(unrelated, "preparing", preparing);
+      for (const [assignmentId, id] of [
+        ["owned", threadId],
+        ["unrelated", unrelated],
+      ] as const) {
+        yield* sql`
+          INSERT INTO forge_assignments (
+            assignment_id, project_id, thread_id, request_id, member_snapshot_json,
+            brief, created_at, runtime_mode, launch_status
+          ) VALUES (
+            ${assignmentId}, 'project:recovery', ${id}, ${assignmentId}, '{}',
+            'Review changes', ${DateTime.formatIso(now)}, 'full-access', 'queued'
+          )
+        `;
+      }
+      const { runs } = yield* projections.getThreadRecords(threadId, ["runs"], {
+        runIds: [initial],
+      });
+      yield* eventStore.append({
+        commandId: CommandId.make("forge:owned"),
+        events: [
+          {
+            id: EventId.make("event:forge-claim"),
+            type: "run.created",
+            threadId,
+            runId: initial,
+            occurredAt: now,
+            payload: runs[0]!,
+          },
+        ],
+      });
+
+      const result = yield* recovery.reconcile(trigger);
+
+      assert.equal(result.terminalizedRuns, 2);
+      const ownRuns = (yield* projections.getThreadRecords(threadId, ["runs"])).runs;
+      const otherRuns = (yield* projections.getThreadRecords(unrelated, ["runs"])).runs;
+      assert.equal(ownRuns.find((run) => run.id === initial)?.status, "preparing");
+      assert.equal(ownRuns.find((run) => run.id === later)?.status, "cancelled");
+      assert.equal(otherRuns.find((run) => run.id === unrelatedRun)?.status, "cancelled");
+    }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect.each(["startup", "shutdown"] as const)(
   "%s cancels queued buffered wakes and holds durable messages",
   (trigger) =>
     Effect.gen(function* () {

@@ -340,7 +340,7 @@ export type ProjectionRuntimeRecoveryState = Pick<
   | "runtimeRequests"
   | "messages"
   | "turnItems"
->;
+> & { readonly pendingForgeRunId?: RunId };
 
 export type ProjectionPendingUserInputs = Pick<
   OrchestrationV2ThreadProjection,
@@ -1425,6 +1425,7 @@ const decodeThreadPayload = Schema.decodeUnknownEffect(
 const decodeRunPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RunJsonSchema),
 );
+const decodeRunIdPayload = Schema.decodeUnknownEffect(Schema.fromJsonString(RunId));
 const decodeRunAttemptPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RunAttemptJsonSchema),
 );
@@ -5589,6 +5590,22 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           const thread = yield* decodeThreadPayload(threadRows[0].payload_json);
           // One worker round trip and one SQLite snapshot; decisions still read after the prior commit.
           const queries = {
+            pendingForgeRun: sql<PayloadRow>`
+              SELECT json_quote(run.run_id) AS payload_json
+              FROM forge_assignments AS assignment
+              JOIN orchestration_events AS claim
+                ON claim.command_id = 'forge:' || assignment.assignment_id
+                AND claim.stream_id = assignment.thread_id
+                AND claim.aggregate_kind = 'thread'
+                AND claim.application_event_version = 2
+                AND claim.event_type = 'run.created'
+              JOIN orchestration_v2_projection_runs AS run
+                ON run.run_id = json_extract(claim.payload_json, '$.id')
+                AND run.thread_id = assignment.thread_id
+              WHERE assignment.thread_id = ${threadId}
+                AND assignment.launch_status = 'queued'
+                AND run.ordinal = 1 AND run.status = 'preparing'
+            `,
             runs: sql<PayloadRow>`
               SELECT payload_json FROM orchestration_v2_projection_runs AS run
               WHERE run.thread_id = ${threadId}
@@ -5875,6 +5892,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
           const readRows = (section: keyof typeof queries) =>
             rows.filter((row) => row.section === section);
           const [
+            [pendingForgeRunId],
             runs,
             attempts,
             nodes,
@@ -5886,6 +5904,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             messages,
             turnItems,
           ] = yield* Effect.all([
+            decodeRows(decodeRunIdPayload, threadId)(readRows("pendingForgeRun")),
             decodeRows(decodeRunPayload, threadId)(readRows("runs")),
             decodeRows(decodeRunAttemptPayload, threadId)(readRows("attempts")),
             decodeRows(decodeNodePayload, threadId)(readRows("nodes")),
@@ -5909,6 +5928,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, SqlClient.SqlClient> =
             runtimeRequests,
             messages,
             turnItems,
+            ...(pendingForgeRunId === undefined ? {} : { pendingForgeRunId }),
           } satisfies ProjectionRuntimeRecoveryState;
         },
         (effect, threadId) =>

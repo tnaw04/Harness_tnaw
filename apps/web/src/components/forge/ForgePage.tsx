@@ -95,13 +95,15 @@ function ForgeTeamListRow({
   readonly isSelected: boolean;
   readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
 }) {
+  const gt = useGT();
   const statusLabel = useForgeStatusLabel(member.status);
+  const archivedLabel = member.archivedAt == null ? null : gt("Archived");
   const accentHex = FORGE_SPRITE_CATALOG[member.spriteId].accentHex;
   return (
     <button
       type="button"
       aria-pressed={isSelected}
-      aria-label={`${member.name} · ${member.roleLabel} · ${statusLabel}`}
+      aria-label={`${member.name} · ${member.roleLabel} · ${statusLabel}${archivedLabel ? ` · ${archivedLabel}` : ""}`}
       data-slot="forge-team-list-row"
       data-member-id={member.id}
       onClick={(event) => onSelect(member.id, event.currentTarget)}
@@ -115,6 +117,11 @@ function ForgeTeamListRow({
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2 text-sm font-semibold text-forge-ink">
           <span className="truncate">{member.name}</span>
+          {archivedLabel ? (
+            <Badge variant="secondary" size="sm">
+              {archivedLabel}
+            </Badge>
+          ) : null}
           {member.activeSessionCount > 0 ? (
             <span className="rounded bg-forge-bg px-1.5 py-0.5 text-2xs font-medium text-forge-ember">
               {member.activeSessionCount}
@@ -222,7 +229,7 @@ function ForgeMemberDetailContent({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        {onAssignMember ? (
+        {onAssignMember && member.archivedAt == null ? (
           <Button
             size="sm"
             disabled={writeDisabled || Boolean(member.configError)}
@@ -243,11 +250,11 @@ function ForgeMemberDetailContent({
             <T>Stop</T>
           </Button>
         ) : null}
-        {activeSession && !isBusy && onRetrySession ? (
+        {activeSession && activeSession.retryable !== false && !isBusy && onRetrySession ? (
           <Button
             size="sm"
             variant="outline"
-            disabled={writeDisabled || Boolean(member.configError)}
+            disabled={writeDisabled}
             onClick={() => onRetrySession?.(member, activeSession)}
           >
             <RefreshCwIcon />
@@ -404,10 +411,13 @@ export function ForgePage({
   const openerRef = useRef<HTMLElement | null>(null);
 
   const activeMembers = members.filter((member) => member.archivedAt == null);
-  const resolvedSelectedId = activeMembers.some((member) => member.id === selectedMemberId)
-    ? selectedMemberId
-    : (activeMembers[0]?.id ?? null);
-  const selectedMember = activeMembers.find((member) => member.id === resolvedSelectedId) ?? null;
+  const listedMembers = [
+    ...activeMembers,
+    ...members.filter((member) => member.archivedAt != null && member.sessions.length > 0),
+  ];
+  const selectedMember =
+    listedMembers.find((member) => member.id === selectedMemberId) ?? listedMembers[0] ?? null;
+  const resolvedSelectedId = selectedMember?.id ?? null;
 
   const writeDisabled = syncState !== "ready";
   const emptyMode: "no_project" | "no_team" | null =
@@ -448,6 +458,10 @@ export function ForgePage({
   }
 
   const latestHandoff = handoffs[0] ?? null;
+  const openHandoff = (handoff: ForgeSceneHandoff) => {
+    if (onSelectHandoff) onSelectHandoff(handoff);
+    else onOpenThread?.(handoff.targetThreadId, "chat");
+  };
 
   return (
     <div
@@ -585,7 +599,7 @@ export function ForgePage({
                     <T>Open project</T>
                   </Button>
                 </div>
-              ) : activeMembers.length === 0 ? (
+              ) : listedMembers.length === 0 ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
                   <p className="text-sm font-medium text-forge-ink">
                     <T>No bots configured for this project yet</T>
@@ -599,7 +613,7 @@ export function ForgePage({
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
-                  {activeMembers.map((member) => (
+                  {listedMembers.map((member) => (
                     <ForgeTeamListRow
                       key={member.id}
                       member={member}
@@ -643,11 +657,7 @@ export function ForgePage({
           {latestHandoff ? (
             <button
               type="button"
-              onClick={() =>
-                onSelectHandoff
-                  ? onSelectHandoff(latestHandoff)
-                  : onOpenThread?.(latestHandoff.targetThreadId, "chat")
-              }
+              onClick={() => openHandoff(latestHandoff)}
               className="truncate text-left text-forge-ink underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-forge-ember"
             >
               {latestHandoff.sourceLabel} → {latestHandoff.targetLabel}: {latestHandoff.goalSummary}
@@ -658,6 +668,26 @@ export function ForgePage({
             </span>
           )}
         </div>
+        {handoffs.length > 1 ? (
+          <details className="relative ml-auto">
+            <summary className="cursor-pointer rounded px-2 py-1 text-forge-ink focus-visible:outline-2 focus-visible:outline-forge-ember">
+              <T>Handoff history</T>
+            </summary>
+            <ul className="absolute right-0 bottom-full z-20 mb-1 max-h-40 w-64 max-w-[80vw] overflow-y-auto rounded-md border border-forge-border bg-forge-surface p-1 shadow-md">
+              {handoffs.slice(1).map((handoff) => (
+                <li key={handoff.id}>
+                  <button
+                    type="button"
+                    onClick={() => openHandoff(handoff)}
+                    className="w-full rounded px-2 py-1 text-left text-forge-ink hover:bg-forge-bg focus-visible:outline-2 focus-visible:outline-forge-ember"
+                  >
+                    {handoff.sourceLabel} → {handoff.targetLabel}: {handoff.goalSummary}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         <Button
           size="xs"
           variant="outline"

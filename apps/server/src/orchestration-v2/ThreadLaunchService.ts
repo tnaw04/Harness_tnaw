@@ -100,6 +100,8 @@ export interface ThreadLaunchInput {
   readonly interactionMode: ProviderInteractionMode;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
   readonly initialMessage?: ThreadLaunchInitialMessage;
+  /** A durable caller will replay the same command after server shutdown. */
+  readonly resumePreparationOnInterrupt?: true;
   readonly importedNativeThread?: {
     readonly ref: {
       readonly driver: ProviderDriverKind;
@@ -118,7 +120,11 @@ export interface ThreadLaunchInput {
 
 type PreparationInput = Pick<
   ThreadLaunchInput,
-  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage"
+  | "commandId"
+  | "projectId"
+  | "workspaceStrategy"
+  | "initialMessage"
+  | "resumePreparationOnInterrupt"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
 };
@@ -1232,14 +1238,16 @@ const make = Effect.gen(function* () {
       yield* Effect.raceFirst(prepare, interruption);
     });
     yield* preparation.pipe(
-      Effect.onError((cause) =>
-        failPreparedRun(
+      Effect.onError((cause) => {
+        const interrupted = Cause.hasInterruptsOnly(cause);
+        if (interrupted && input.resumePreparationOnInterrupt) return Effect.void;
+        return failPreparedRun(
           input,
           threadId,
           runId,
-          Cause.hasInterruptsOnly(cause) ? "Worktree setup cancelled." : Cause.squash(cause),
-        ),
-      ),
+          interrupted ? "Worktree setup cancelled." : Cause.squash(cause),
+        );
+      }),
       Effect.ignoreCause,
       Effect.ensuring(releasePreparation(input.commandId)),
       Effect.forkIn(preparationScope),
@@ -1263,7 +1271,13 @@ const make = Effect.gen(function* () {
         Effect.mapError(mapError(input, "resolve-project")),
         Effect.flatMap(
           Option.match({
-            onNone: () => Effect.fail(mapError(input, "resolve-project")("Project not found.")),
+            onNone: () =>
+              Effect.fail(
+                mapError(
+                  input,
+                  "resolve-project",
+                )(new ProjectService.ProjectNotFoundError({ projectId: input.projectId })),
+              ),
             onSome: Effect.succeed,
           }),
         ),

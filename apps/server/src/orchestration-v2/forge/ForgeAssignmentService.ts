@@ -12,13 +12,15 @@ import {
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ProjectService from "../../project/ProjectService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import * as Orchestrator from "../Orchestrator.ts";
 import * as ThreadLaunch from "../ThreadLaunchService.ts";
-import * as ThreadManagement from "../ThreadManagementService.ts";
 import * as Team from "./ForgeTeamService.ts";
 
 const snapshot = Schema.fromJsonString(ForgeMember);
@@ -27,6 +29,7 @@ const decodeRows = Schema.decodeUnknownEffect(
 );
 const encodeSnapshot = Schema.encodeEffect(snapshot);
 const persistenceError = () => new ForgeTeamError({ code: "persistence" });
+const launchBatchSize = 20;
 
 function receipt(assignment: ForgeAssignment): ForgeAssignmentReceipt {
   return { assignmentId: assignment.assignmentId, threadId: assignment.threadId };
@@ -37,7 +40,9 @@ export const make = Effect.gen(function* () {
   const random = yield* SecureRandom.SecureRandom;
   const team = yield* Team.make;
   const settings = yield* ServerSettings.ServerSettingsService;
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const launchCursor = yield* Ref.make<Pick<ForgeAssignment, "createdAt" | "assignmentId"> | null>(
+    null,
+  );
   const columns = sql`
     assignment_id AS "assignmentId", thread_id AS "threadId", member_snapshot_json AS member,
     brief, retry_of AS "retryOf", created_at AS "createdAt", runtime_mode AS "runtimeMode",
@@ -119,10 +124,19 @@ export const make = Effect.gen(function* () {
 
   const launchPending = Effect.gen(function* () {
     const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
+    const cursor = yield* Ref.get(launchCursor);
     const pending = yield* sql`
       SELECT ${columns} FROM forge_assignments
-      WHERE launch_status = 'queued' ORDER BY created_at, assignment_id LIMIT 20
+      WHERE launch_status = 'queued'
+        ${cursor === null ? sql`` : sql`AND (created_at, assignment_id) > (${cursor.createdAt}, ${cursor.assignmentId})`}
+      ORDER BY created_at, assignment_id LIMIT ${launchBatchSize}
     `.pipe(Effect.flatMap(decodeRows), Effect.mapError(persistenceError));
+    // An assignment waiting on a retry cannot keep later work out of the next scan.
+    const last = pending.length === launchBatchSize ? pending.at(-1) : undefined;
+    yield* Ref.set(
+      launchCursor,
+      last ? { createdAt: last.createdAt, assignmentId: last.assignmentId } : null,
+    );
 
     yield* Effect.forEach(
       pending,
@@ -144,24 +158,36 @@ export const make = Effect.gen(function* () {
             interactionMode: "default",
             workspaceStrategy: { type: "root" },
             initialMessage: { text: message, attachments: [] },
+            resumePreparationOnInterrupt: true,
             createdBy: "user",
             creationSource: "web",
           })
           .pipe(
-            Effect.as("launched" as const),
-            // The thread and its first message share a launch claim. If the post-commit
-            // projection read failed, a durable thread still means the launch succeeded.
-            Effect.catch(() =>
-              threads.getThreadShell(assignment.threadId).pipe(
-                Effect.map((thread) => (thread ? ("launched" as const) : ("failed" as const))),
-                Effect.mapError(persistenceError),
-              ),
-            ),
+            Effect.match({
+              onSuccess: ({ projection }) => {
+                const initialRun = projection.runs.find((run) => run.ordinal === 1);
+                return initialRun === undefined || initialRun.status === "preparing"
+                  ? ("queued" as const)
+                  : ("launched" as const);
+              },
+              onFailure: (error) => {
+                if (error._tag === "ThreadManagementProviderInstanceDisabledError")
+                  return "failed" as const;
+                return error.cause instanceof ProjectService.ProjectNotFoundError ||
+                  error.cause instanceof Orchestrator.OrchestratorCommandPreviouslyRejectedError ||
+                  error.cause instanceof Orchestrator.OrchestratorCommandIdConflictError ||
+                  error.cause instanceof Orchestrator.OrchestratorRuntimeModeAboveCeilingError
+                  ? ("failed" as const)
+                  : ("queued" as const);
+              },
+            }),
             Effect.flatMap((status) =>
-              sql`
-          UPDATE forge_assignments SET launch_status = ${status}
-          WHERE assignment_id = ${assignment.assignmentId} AND launch_status = 'queued'
-        `.pipe(Effect.mapError(persistenceError)),
+              status === "queued"
+                ? Effect.void
+                : sql`
+                    UPDATE forge_assignments SET launch_status = ${status}
+                    WHERE assignment_id = ${assignment.assignmentId} AND launch_status = 'queued'
+                  `.pipe(Effect.mapError(persistenceError)),
             ),
           );
       },

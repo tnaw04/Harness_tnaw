@@ -271,22 +271,19 @@ function makeHarness(options: HarnessOptions = {}) {
             });
           }),
         ).pipe(Layer.provide(layerThreadManagement));
-  const layerLaunch = ThreadLaunch.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        layerExternalServices,
-        layerLaunchThreads,
-        layerReceipts,
-        layerOrchestrator,
-        IdAllocator.layer,
-        options.getLaunchSettings === undefined
-          ? Layer.empty
-          : Layer.mock(ServerSettings.ServerSettingsService)({
-              getSettings: options.getLaunchSettings,
-            }),
-      ),
-    ),
+  const launchDependencies = Layer.mergeAll(
+    layerExternalServices,
+    layerLaunchThreads,
+    layerReceipts,
+    layerOrchestrator,
+    IdAllocator.layer,
+    options.getLaunchSettings === undefined
+      ? Layer.empty
+      : Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: options.getLaunchSettings,
+        }),
   );
+  const layerLaunch = ThreadLaunch.layer.pipe(Layer.provide(launchDependencies));
   const layerProjectedProjects = Layer.mock(ProjectStore.ProjectStoreV2)({
     get: (requestedProjectId) =>
       Effect.succeed(
@@ -331,6 +328,7 @@ function makeHarness(options: HarnessOptions = {}) {
       layerDatabase,
       layerExternalServices,
     ),
+    launchDependencies,
     createWorktree,
     removeWorktree,
     deleteLocalBranch,
@@ -370,6 +368,56 @@ function launchInput(input: {
     creationSource: "web" as const,
   };
 }
+
+it.effect("replays durable root preparation interrupted when the launch service closes", () =>
+  Effect.gen(function* () {
+    const preparing = yield* Deferred.make<void>();
+    let branchReads = 0;
+    const harness = makeHarness({
+      git: {
+        currentBranch: () =>
+          Effect.suspend(() =>
+            ++branchReads === 2
+              ? Deferred.succeed(preparing, undefined).pipe(Effect.andThen(Effect.never))
+              : Effect.succeed(null),
+          ),
+      },
+    });
+    const input = {
+      ...launchInput({
+        command: "forge:interrupted-launch",
+        thread: "forge-interrupted-launch",
+        message: "Resume this after a restart",
+      }),
+      resumePreparationOnInterrupt: true as const,
+    };
+    const launch = Effect.gen(function* () {
+      const service = yield* ThreadLaunch.ThreadLaunchService;
+      yield* service.launch(input);
+      yield* Deferred.await(preparing);
+    }).pipe(Effect.provide(ThreadLaunch.layer));
+
+    yield* Effect.gen(function* () {
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      yield* launch;
+      const interrupted = yield* threads.getThreadProjection(input.threadId);
+      assert.deepEqual(
+        interrupted.runs.map((run) => run.status),
+        ["preparing"],
+      );
+
+      yield* Effect.gen(function* () {
+        const restarted = yield* ThreadLaunch.ThreadLaunchService;
+        const replay = yield* restarted.launch(input);
+        assert.isTrue(replay.resumed);
+        const projection = yield* preparationSettled(input.threadId);
+        assert.lengthOf(projection.runs, 1);
+        assert.lengthOf(projection.messages, 1);
+        assert.equal(projection.runs[0]?.status, "starting");
+      }).pipe(Effect.provide(ThreadLaunch.layer));
+    }).pipe(Effect.provide(harness.launchDependencies));
+  }),
+);
 
 it.effect.each(
   (["new", "existing"] as const).flatMap((target) =>

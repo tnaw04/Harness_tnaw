@@ -3,6 +3,8 @@ import { assert, it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   EventId,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -37,7 +39,11 @@ const provider: ServerProvider = {
   slashCommands: [],
 };
 
-function withWorkspace<A, E, R>(effect: Effect.Effect<A, E, R>) {
+function withWorkspace<A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+  getThreadShell: ThreadManagement.ThreadManagementService["Service"]["getThreadShell"] = () =>
+    Effect.succeed(null),
+) {
   return effect.pipe(
     Effect.provide(
       Layer.mergeAll(
@@ -45,6 +51,7 @@ function withWorkspace<A, E, R>(effect: Effect.Effect<A, E, R>) {
         NodeCrypto.layer,
         Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([provider]) }),
         Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell,
           isProviderInstanceEnabledForProject: () => Effect.succeed(true),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
@@ -91,6 +98,17 @@ const createMember = Effect.gen(function* () {
     modelSelection: { instanceId, model: "gpt-5.4" },
   });
 });
+
+function launchResult(
+  input: ThreadLaunch.ThreadLaunchInput,
+  status: OrchestrationV2Run["status"],
+): ThreadLaunch.ThreadLaunchResult {
+  return {
+    threadId: input.threadId!,
+    resumed: true,
+    projection: { runs: [{ ordinal: 1, status }] } as ThreadLaunch.ThreadLaunchResult["projection"],
+  };
+}
 
 it.effect("reserves one assignment on a repeated request and rejects a different brief", () =>
   withWorkspace(
@@ -145,7 +163,7 @@ it.effect("resumes a durable queued assignment with the same thread and role sna
             launch: (input) =>
               Effect.sync(() => {
                 launchInputs.push(input);
-                return {} as ThreadLaunch.ThreadLaunchResult;
+                return launchResult(input, "starting");
               }),
           }),
         ),
@@ -159,6 +177,145 @@ it.effect("resumes a durable queued assignment with the same thread and role sna
       assert.include(launchInputs[0]?.initialMessage?.text ?? "", "Chỉ phân tích diff.");
       assert.include(launchInputs[0]?.initialMessage?.text ?? "", "Nêu các thay đổi.");
       assert.strictEqual((yield* restarted.list(projectId))[0]?.launchStatus, "launched");
+    }),
+  ),
+);
+
+it.effect(
+  "replays the same command after errors on either side of the durable thread claim",
+  () => {
+    let shell: OrchestrationV2ThreadShell | null = null;
+    return withWorkspace(
+      Effect.gen(function* () {
+        const member = yield* createMember;
+        const assignments = yield* Assignments.make;
+        const accepted = yield* assignments.assign({
+          projectId,
+          memberId: member.id,
+          expectedMemberRevision: member.revision,
+          requestId: "request-interrupted",
+          brief: "Kiểm tra khôi phục.",
+        });
+        const launchInputs: ThreadLaunch.ThreadLaunchInput[] = [];
+        const launchPending = assignments.launchPending.pipe(
+          Effect.provide(
+            Layer.mock(ThreadLaunch.ThreadLaunchService)({
+              launch: (input) =>
+                Effect.suspend(() => {
+                  launchInputs.push(input);
+                  if (launchInputs.length <= 2) {
+                    return Effect.fail(
+                      new ThreadLaunch.ThreadLaunchError({
+                        commandId: input.commandId,
+                        projectId,
+                        operation: "update-thread",
+                        cause: new Error("Temporary projection read failure"),
+                      }),
+                    );
+                  }
+                  return Effect.succeed(
+                    launchResult(input, launchInputs.length === 3 ? "preparing" : "starting"),
+                  );
+                }),
+            }),
+          ),
+        );
+
+        yield* launchPending;
+        assert.strictEqual((yield* assignments.list(projectId))[0]?.launchStatus, "queued");
+        shell = { id: accepted.threadId } as OrchestrationV2ThreadShell;
+        yield* launchPending;
+        assert.strictEqual((yield* assignments.list(projectId))[0]?.launchStatus, "queued");
+        yield* launchPending;
+        assert.strictEqual((yield* assignments.list(projectId))[0]?.launchStatus, "queued");
+        yield* launchPending;
+        yield* launchPending;
+        assert.strictEqual((yield* assignments.list(projectId))[0]?.launchStatus, "launched");
+        assert.deepStrictEqual(
+          launchInputs.map(({ commandId, threadId }) => [commandId, threadId]),
+          Array.from({ length: 4 }, () => [`forge:${accepted.assignmentId}`, accepted.threadId]),
+        );
+      }),
+      () => Effect.sync(() => shell),
+    );
+  },
+);
+
+it.effect("fails a disabled launch while continuing to process other assignments", () =>
+  withWorkspace(
+    Effect.gen(function* () {
+      const member = yield* createMember;
+      const assignments = yield* Assignments.make;
+      const input = { projectId, memberId: member.id, expectedMemberRevision: member.revision };
+      const disabled = yield* assignments.assign({ ...input, requestId: "disabled", brief: "One" });
+      const available = yield* assignments.assign({
+        ...input,
+        requestId: "available",
+        brief: "Two",
+      });
+      yield* assignments.launchPending.pipe(
+        Effect.provide(
+          Layer.mock(ThreadLaunch.ThreadLaunchService)({
+            launch: (input) =>
+              input.threadId === disabled.threadId
+                ? Effect.fail(
+                    new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
+                      projectId,
+                      instanceId,
+                    }),
+                  )
+                : Effect.succeed(launchResult(input, "starting")),
+          }),
+        ),
+      );
+      const results = new Map(
+        (yield* assignments.list(projectId)).map((result) => [
+          result.assignmentId,
+          result.launchStatus,
+        ]),
+      );
+      assert.strictEqual(results.get(disabled.assignmentId), "failed");
+      assert.strictEqual(results.get(available.assignmentId), "launched");
+    }),
+  ),
+);
+
+it.effect("visits later assignments while an earlier batch still needs a retry", () =>
+  withWorkspace(
+    Effect.gen(function* () {
+      const member = yield* createMember;
+      const assignments = yield* Assignments.make;
+      yield* Effect.forEach(
+        Array.from({ length: 21 }, (_, index) => index),
+        (index) =>
+          assignments.assign({
+            projectId,
+            memberId: member.id,
+            expectedMemberRevision: member.revision,
+            requestId: `job-${index}`,
+            brief: `Work ${index}`,
+          }),
+      );
+      const attempted = new Set<string>();
+      const tick = assignments.launchPending.pipe(
+        Effect.provide(
+          Layer.mock(ThreadLaunch.ThreadLaunchService)({
+            launch: (input) =>
+              Effect.gen(function* () {
+                attempted.add(input.commandId);
+                return yield* new ThreadLaunch.ThreadLaunchError({
+                  operation: "read-receipt",
+                  commandId: input.commandId,
+                  projectId,
+                  cause: "Database busy",
+                });
+              }),
+          }),
+        ),
+      );
+      yield* tick;
+      yield* tick;
+      assert.strictEqual(attempted.size, 21);
     }),
   ),
 );
