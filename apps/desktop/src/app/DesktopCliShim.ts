@@ -11,6 +11,7 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 const { logInfo, logWarning } = makeComponentLogger("desktop-cli-shim");
 
 export const MARKER = "Written by T3 Code: runs the desktop app's bundled t3 CLI.";
+const HARNESS_MARKER = "Written by Harness_tnaw: runs the desktop app's bundled harness CLI.";
 
 const SERVER_ENTRY = "apps/server/dist/bin.mjs";
 
@@ -20,9 +21,22 @@ const cmdText = (value: string) => value.replaceAll("%", "%%");
 const cmdWord = (value: string) => `"${cmdText(value)}"`;
 
 const MOVED = "T3 Code has moved or been removed. Open the app once to update this command.";
+const HARNESS_MOVED =
+  "Đã di chuyển hoặc xóa Harness_tnaw. Mở ứng dụng để cập nhật lệnh. Harness_tnaw moved or was removed. Open the app to update the command.";
+
+const posixHeader = (marker: string, shimPath: string) => [
+  "#!/bin/sh",
+  `# ${marker}`,
+  `export T3CODE_CLI_PATH=${shellWord(shimPath)}`,
+];
 
 export type CliShimTarget =
-  | { readonly kind: "appimage"; readonly appImage: string; readonly executableName: string }
+  | {
+      readonly kind: "appimage";
+      readonly appImage: string;
+      readonly executableName: string;
+      readonly command?: "harness";
+    }
   | { readonly kind: "direct"; readonly executable: string; readonly entry: string }
   | { readonly kind: "windows"; readonly executable: string; readonly entry: string };
 
@@ -68,24 +82,24 @@ export const renderCliShim = (input: {
       "",
     ].join("\r\n");
   }
+  const harness = target.kind === "appimage" && target.command === "harness";
   const header = [
-    "#!/bin/sh",
-    `# ${MARKER}`,
-    `export T3CODE_CLI_PATH=${shellWord(input.shimPath)}`,
+    ...posixHeader(harness ? HARNESS_MARKER : MARKER, input.shimPath),
     `home=${shellWord(input.t3Home)}`,
-    'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
+    // The terminal may have T3CODE_HOME set for a different T3 Code install.
+    harness ? 'export T3CODE_HOME="$home"' : 'export T3CODE_HOME="${T3CODE_HOME:-$home}"',
     "export ELECTRON_RUN_AS_NODE=1",
     `app=${shellWord(target.kind === "appimage" ? target.appImage : target.executable)}`,
     'if [ ! -x "$app" ]; then',
-    `  echo "${MOVED}" >&2`,
+    `  echo "${harness ? HARNESS_MOVED : MOVED}" >&2`,
     "  exit 127",
     "fi",
   ];
   if (target.kind === "direct") {
     return [...header, `exec "$app" ${shellWord(target.entry)} "$@"`, ""].join("\n");
   }
-  const run = (root: string) =>
-    `"${root}/${target.executableName}" "${root}/resources/app.asar/${SERVER_ENTRY}" "$@"`;
+  const command = harness ? " __harness" : "";
+  const openError = harness ? "Không mở được $app. Could not open $app." : "Could not open $app.";
   return [
     ...header,
     // Extract-and-run would make the runtime start the app instead of mounting it.
@@ -106,12 +120,12 @@ export const renderCliShim = (input: {
     "done",
     // Without FUSE the runtime cannot mount (it prints why and exits); extracting the image still works.
     'if [ -z "$mount" ]; then',
-    '  (cd "$work" && "$app" --appimage-extract >/dev/null) || { echo "Could not open $app." >&2; exit 1; }',
+    `  (cd "$work" && "$app" --appimage-extract >/dev/null) || { echo "${openError}" >&2; exit 1; }`,
     '  mount="$work/squashfs-root"',
     "fi",
     // The runtime sets this when it launches the app; the CLI skips its path-keyed compile cache on it.
     'export APPIMAGE="$app"',
-    run("$mount"),
+    `"$mount/${target.executableName}" "$mount/resources/app.asar/${SERVER_ENTRY}"${command} "$@"`,
     "",
   ].join("\n");
 };
@@ -122,6 +136,68 @@ export const launcherPath = (environment: DesktopEnvironment.DesktopEnvironment[
     "bin",
     environment.platform === "win32" ? "t3.cmd" : "t3",
   );
+
+const installHarness = Effect.fn("desktop.cliShim.installHarness")((
+  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+  target: Extract<CliShimTarget, { kind: "appimage" }>,
+) => {
+  const { baseDir, path } = environment;
+  const bin = path.join(baseDir, "bin");
+  const shimPath = path.join(bin, "harness");
+  const ownershipHeader = `${posixHeader(HARNESS_MARKER, shimPath).join("\n")}\n`;
+  const content = renderCliShim({
+    target: { ...target, command: "harness" },
+    shimPath,
+    t3Home: baseDir,
+  });
+  const leaveExisting = logWarning("leaving a harness launcher this profile did not write", {
+    shimPath,
+  });
+
+  return Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const existing = yield* fs.lstat(shimPath).pipe(
+      Effect.asSome,
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.succeedNone,
+      ),
+    );
+    if (Option.isSome(existing)) {
+      const info = existing.value;
+      if (info.type !== "File" || Number(info.size) > 16_384) return yield* leaveExisting;
+      const current = yield* fs.readFileString(shimPath);
+      if (!current.startsWith(ownershipHeader)) return yield* leaveExisting;
+      if (current === content) return;
+    }
+
+    yield* fs.makeDirectory(bin, { recursive: true });
+    const temporary = yield* fs.makeTempDirectoryScoped({ directory: bin, prefix: ".harness-" });
+    const staging = path.join(temporary, "harness");
+    yield* fs.writeFileString(staging, content, { mode: 0o755 });
+    if (Option.isNone(existing)) {
+      // A command created after the probe still owns its name.
+      yield* fs.link(staging, shimPath);
+    } else {
+      const latest = yield* fs.lstat(shimPath);
+      const previous = existing.value;
+      if (
+        latest.type !== "File" ||
+        latest.dev !== previous.dev ||
+        Option.getOrUndefined(latest.ino) !== Option.getOrUndefined(previous.ino)
+      ) {
+        return yield* leaveExisting;
+      }
+      yield* fs.rename(staging, shimPath);
+    }
+    yield* logInfo("installed harness launcher", { shimPath });
+  }).pipe(
+    Effect.scoped,
+    Effect.catchCause((cause) =>
+      logWarning("could not install harness launcher", { shimPath, cause: Cause.pretty(cause) }),
+    ),
+  );
+});
 
 export const install = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -141,6 +217,9 @@ export const install = Effect.gen(function* () {
         }),
         onNone: () => ({ kind: "direct" as const, executable: process.execPath, entry }),
       });
+  if (environment.platform === "linux" && target.kind === "appimage") {
+    yield* installHarness(environment, target);
+  }
   const content = renderCliShim({ target, shimPath, t3Home: environment.baseDir });
 
   return yield* Effect.gen(function* () {

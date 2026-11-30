@@ -35,6 +35,40 @@ Lệnh cài chọn desktop, web, server và bộ script hỗ trợ cùng các de
 
 Mở URL ghép nối được in trong terminal. URL này chứa mã đăng nhập của phiên dev. Để phát triển trên Electron, thay `dev` bằng `dev:desktop`. Để tạo AppImage x86_64 sau khi đã cài đủ các gói hệ thống, chạy `vp run dist:desktop:linux` và xem thư mục `release/`.
 
+## Điều khiển Harness từ terminal
+
+AppImage tạo launcher tại `${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/bin/harness` khi mở lần đầu. Để dùng lệnh `harness` từ mọi thư mục, thêm liên kết vào thư mục lệnh của anh.
+
+```bash
+mkdir -p "$HOME/.local/bin"
+ln -sT -- "${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/bin/harness" "$HOME/.local/bin/harness"
+```
+
+Mở Harness rồi chạy lệnh trong một dự án đã thêm vào app. Anh có thể dùng `--project` để chọn dự án khác bằng ID hoặc đường dẫn. Launcher dùng thư mục dữ liệu của bản cài, và `--base-dir` cho phép kết nối một thư mục dữ liệu khác đang chạy.
+
+```bash
+harness
+harness -p "Tóm tắt thay đổi trong repo" --provider codex
+harness --resume <id-phien>
+harness -p "Kiểm tra README" --lang en --json
+```
+
+Dùng `--provider` để chọn kết nối đã cấu hình, gồm Codex, Claude và Antigravity. Thêm `--model` để chọn model cụ thể. Nếu có nhiều kết nối cùng CLI, dùng ID kết nối. Trong chat, `/watch` theo dõi lượt đang chạy và `/exit` thoát terminal. Thoát terminal giữ phiên và công việc của agent trong app. Khi agent hỏi hoặc xin quyền, các lựa chọn xuất hiện tại mục tương tác.
+
+```bash
+harness team list
+harness assign --bot "Bot duyệt" "Kiểm tra diff hiện tại"
+harness workflow list
+harness workflow preview "Kiểm tra thay đổi"
+harness workflow run "Kiểm tra thay đổi" "Kiểm tra tính năng đăng nhập"
+harness workflow status <id-luot-chay>
+harness workflow approve <id-luot-chay>
+harness workflow retry <id-luot-chay> --bot "Bot thay thế"
+harness workflow stop <id-luot-chay>
+```
+
+Bỏ brief khi chạy luồng để dùng tên mẫu làm mục tiêu. Lệnh giao việc trả ID phiên và các lệnh luồng trả ID lượt chạy. Kết quả xuất hiện trong Lò Rèn của cùng dự án. Thêm `--json` để nhận dữ liệu cho script.
+
 ## Kết nối Codex, Claude và Antigravity CLI
 
 1. Cài hai CLI trên máy chạy environment server. Kiểm tra chúng có trong `PATH` bằng `command -v codex claude`. Dùng `codex login` và `claude auth login` nếu CLI tương ứng chưa đăng nhập.
