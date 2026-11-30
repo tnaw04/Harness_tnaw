@@ -67,13 +67,13 @@ export interface ForgePageProps {
 }
 
 function useIsNarrowForgeViewport(): boolean {
-  const [narrow, setNarrow] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth < 960 : false,
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(width < 64rem)").matches,
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to viewport width breakpoint for responsive sheet layout
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 959px)");
+    const query = window.matchMedia("(width < 64rem)");
     const update = () => setNarrow(query.matches);
     update();
     query.addEventListener("change", update);
@@ -223,14 +223,16 @@ function ForgeMemberDetailContent({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button
-          size="sm"
-          disabled={writeDisabled || Boolean(member.configError)}
-          onClick={() => onAssignMember?.(member)}
-        >
-          <PlayIcon />
-          <T>Assign task</T>
-        </Button>
+        {onAssignMember ? (
+          <Button
+            size="sm"
+            disabled={writeDisabled || Boolean(member.configError)}
+            onClick={() => onAssignMember(member)}
+          >
+            <PlayIcon />
+            <T>Assign task</T>
+          </Button>
+        ) : null}
         {activeSession && isBusy ? (
           <Button
             size="sm"
@@ -451,7 +453,7 @@ export function ForgePage({
       data-slot="forge-page"
       data-sync-state={syncState}
       data-view-mode={viewMode}
-      className="flex h-full min-h-0 flex-1 flex-col bg-forge-bg text-forge-ink"
+      className="forge-theme flex h-full min-h-0 flex-1 flex-col bg-forge-bg text-forge-ink"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-forge-border bg-forge-surface px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -667,7 +669,7 @@ export function ForgePage({
 
       {isNarrow ? (
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-          <SheetPopup side="right" finalFocus={() => openerRef.current ?? true}>
+          <SheetPopup data-forge-theme="" side="right" finalFocus={() => openerRef.current ?? true}>
             <SheetHeader>
               <SheetTitle>{selectedMember?.name ?? gt("Selected session")}</SheetTitle>
               <SheetDescription>

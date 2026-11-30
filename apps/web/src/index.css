@@ -753,6 +753,39 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 }
 
 @layer components {
+  .forge-theme,
+  [data-forge-theme] {
+    color-scheme: dark;
+    --background: var(--color-forge-bg);
+    --contrast-foreground: var(--color-forge-ink);
+    --contrast-muted-foreground: var(--color-forge-ink-muted);
+    --contrast-placeholder: var(--color-forge-ink-subtle);
+    --contrast-icon-muted: var(--color-forge-ink-muted);
+    --contrast-border: var(--color-forge-border);
+    --contrast-input: var(--color-forge-border);
+    --popover: var(--color-forge-surface);
+    --contrast-popover-foreground: var(--color-forge-ink);
+    --muted: var(--color-forge-surface);
+    --secondary: var(--color-forge-surface-raised);
+    --contrast-secondary-foreground: var(--color-forge-ink);
+    --accent: var(--color-forge-surface-raised);
+    --contrast-accent-foreground: var(--color-forge-ink);
+    --primary: var(--color-forge-ember);
+    --primary-foreground: var(--color-forge-bg);
+    --ring: var(--color-forge-ember);
+    --destructive: var(--color-forge-danger);
+    --destructive-foreground: var(--color-forge-danger-ink);
+  }
+
+  .forge-room-frame {
+    container-type: size;
+  }
+
+  .forge-room-grid {
+    width: min(100cqw, calc(100cqh * 5 / 3));
+    aspect-ratio: 5 / 3;
+  }
+
   /* AnimatedHeight owns resizing for its contents. Nested collapsibles must
      expose their final layout immediately, otherwise each animation frame
      restarts the parent's transition and the dialog trails behind its content. */

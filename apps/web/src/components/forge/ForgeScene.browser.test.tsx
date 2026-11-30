@@ -176,6 +176,7 @@ describe("ForgeScene and ForgePage", () => {
         members={fixtures.members}
         handoffs={fixtures.handoffs}
         syncState="disconnected"
+        onAssignMember={() => undefined}
       />,
     );
 

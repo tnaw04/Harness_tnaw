@@ -154,6 +154,9 @@ it.layer(layer)("ForgeTeamService", (it) => {
       assert.strictEqual(missing.code, "project_not_found");
 
       const old = yield* team.upsertMember({ projectId, ...draft });
+      yield* Ref.set(providers, [{ ...provider, auth: { status: "unauthenticated" } }]);
+      const signedOut = yield* Effect.flip(team.upsertMember({ projectId, ...draft }));
+      assert.strictEqual(signedOut.code, "model_unavailable");
       yield* Ref.set(providers, [
         {
           ...provider,

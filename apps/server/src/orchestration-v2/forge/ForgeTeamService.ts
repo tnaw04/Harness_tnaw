@@ -3,6 +3,7 @@ import {
   ForgeMemberId,
   ForgeTeamError,
   ModelSelection,
+  isForgeProviderReady,
   type ForgeArchiveMemberInput,
   type ForgeReadProjectInput,
   type ForgeUpsertMemberInput,
@@ -106,9 +107,8 @@ export const make = Effect.gen(function* () {
     )?.models;
     const models = workspaceModels ?? provider?.models;
     if (
-      !provider?.enabled ||
-      !provider.installed ||
-      provider.availability === "unavailable" ||
+      !provider ||
+      !isForgeProviderReady(provider) ||
       !models?.some((entry) => entry.slug === model) ||
       !(yield* threads.isProviderInstanceEnabledForProject({
         projectId: input.projectId,

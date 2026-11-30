@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { LAST_USED_PROJECT_STORAGE_KEY } from "../../hooks/useHandleNewThread";
 import { getRouter } from "../../router";
 
 const state = vi.hoisted(() => ({
@@ -121,5 +122,29 @@ describe("Forge desktop navigation", () => {
     ]);
     await using rendered = screen;
     await expect.element(rendered.getByRole("combobox", { name: "Project" })).toHaveValue(key);
+  });
+
+  it("opens the last-used project and labels same-title copies by machine", async () => {
+    const remembered = makeProject("laptop", "Harness", "2026-11-28T07:00:00Z");
+    const newer = makeProject("desktop", "Harness", "2026-11-29T07:00:00Z");
+    const key = scopedProjectKey(scopeProjectRef(remembered.environmentId, remembered.id));
+    const previous = localStorage.getItem(LAST_USED_PROJECT_STORAGE_KEY);
+    using _resetProject = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem(LAST_USED_PROJECT_STORAGE_KEY);
+        else localStorage.setItem(LAST_USED_PROJECT_STORAGE_KEY, previous);
+      },
+    };
+    localStorage.setItem(LAST_USED_PROJECT_STORAGE_KEY, JSON.stringify(key));
+    const { screen } = await openRoute("/", [remembered, newer]);
+    await using rendered = screen;
+    const selector = rendered.getByRole("combobox", { name: "Project" });
+    await expect.element(selector).toHaveValue(key);
+    await expect
+      .element(selector.getByRole("option", { name: "Harness · laptop" }))
+      .toBeInTheDocument();
+    await expect
+      .element(selector.getByRole("option", { name: "Harness · desktop" }))
+      .toBeInTheDocument();
   });
 });

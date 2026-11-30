@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 
 import { IsoDateTime, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { isProviderAvailable, type ServerProvider } from "./server.ts";
 
 export const ForgeMemberId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
   Schema.brand("ForgeMemberId"),
@@ -24,6 +25,14 @@ export const ForgeMember = Schema.Struct({
   archivedAt: Schema.NullOr(IsoDateTime),
 });
 export type ForgeMember = typeof ForgeMember.Type;
+
+export const isForgeProviderReady = (provider: ServerProvider): boolean =>
+  isProviderAvailable(provider) &&
+  provider.enabled &&
+  provider.installed &&
+  provider.status !== "error" &&
+  provider.status !== "disabled" &&
+  provider.auth.status !== "unauthenticated";
 
 export const ForgeReadProjectInput = Schema.Struct({ projectId: ProjectId });
 export type ForgeReadProjectInput = typeof ForgeReadProjectInput.Type;

@@ -320,9 +320,9 @@ export function ForgeScene({
       data-slot="forge-scene"
       data-motion-mode={reducedMotion ? "reduced" : "normal"}
       data-visibility={documentVisible ? "visible" : "hidden"}
-      className="relative flex min-h-84 w-full flex-1 flex-col overflow-hidden rounded-xl border border-forge-border bg-forge-bg"
+      className="forge-room-frame relative grid min-h-84 w-full flex-1 place-items-center overflow-hidden rounded-xl border border-forge-border bg-forge-bg"
     >
-      <div className="relative aspect-[5/3] min-h-84 w-full flex-1 overflow-hidden bg-forge-bg">
+      <div className="forge-room-grid relative overflow-hidden bg-forge-bg">
         <canvas
           ref={canvasRef}
           width={FORGE_CANVAS_WIDTH}
@@ -379,7 +379,7 @@ export function ForgeScene({
         ) : null}
 
         {emptyMode !== null ? (
-          <div className="absolute inset-0 z-20 flex items-center justify-center bg-forge-bg/75 p-4">
+          <div className="absolute inset-0 z-20 flex items-center justify-center p-4">
             <div className="flex max-w-sm flex-col items-center gap-3 rounded-xl border border-forge-border bg-forge-surface p-5 text-center shadow-xl">
               <p className="text-base font-semibold text-forge-ink">
                 {emptyMode === "no_project" ? (
