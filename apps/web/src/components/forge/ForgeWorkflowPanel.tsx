@@ -2,17 +2,21 @@ import {
   ForgeTeamError,
   ForgeWorkflowError,
   ForgeWorkflowStepId,
-  type ForgeMemberId,
+  type ForgeAdvanceWorkflowInput,
+  type ForgeMember,
   type ForgePreviewWorkflowInput,
   type ForgeSaveWorkflowInput,
+  type ForgeStartWorkflowInput,
   type ForgeWorkflow,
   type ForgeWorkflowPreview,
+  type ForgeWorkflowRun,
   type ForgeWorkflowStep,
   type ProjectId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -26,16 +30,22 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
+import { ForgeWorkflowRuns } from "./ForgeWorkflowRuns";
 
 interface ForgeWorkflowPanelProps {
   readonly open: boolean;
   readonly projectId: ProjectId;
   readonly workflows: readonly ForgeWorkflow[];
-  readonly availableMembers: readonly { readonly id: ForgeMemberId; readonly name: string }[];
+  readonly availableMembers: readonly Pick<ForgeMember, "id" | "name" | "revision">[];
+  readonly runs?: readonly ForgeWorkflowRun[];
   readonly canEdit: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSave: (input: ForgeSaveWorkflowInput) => Promise<ForgeWorkflow>;
   readonly onPreview: (input: ForgePreviewWorkflowInput) => Promise<ForgeWorkflowPreview>;
+  readonly onStart?: (input: ForgeStartWorkflowInput) => Promise<ForgeWorkflowRun>;
+  readonly onAdvance?: (input: ForgeAdvanceWorkflowInput) => Promise<ForgeWorkflowRun>;
+  readonly onOpenThread?: (threadId: ThreadId) => void;
+  readonly canOpenThread?: (threadId: ThreadId) => boolean;
 }
 
 interface Draft {
@@ -49,15 +59,32 @@ const isWorkflowError = Schema.is(ForgeWorkflowError);
 const isTeamError = Schema.is(ForgeTeamError);
 const selectClass = "h-8 w-full rounded-md border border-input bg-background px-2 text-sm";
 
+function stepSignatures(steps: readonly ForgeWorkflowStep[]) {
+  return JSON.stringify(
+    steps.map(({ id, name, memberId, instructions, transition }) => [
+      id,
+      name,
+      memberId,
+      instructions,
+      transition,
+    ]),
+  );
+}
+
 export function ForgeWorkflowPanel({
   open,
   projectId,
   workflows,
   availableMembers,
+  runs,
   canEdit,
   onOpenChange,
   onSave,
   onPreview,
+  onStart,
+  onAdvance,
+  onOpenThread,
+  canOpenThread,
 }: ForgeWorkflowPanelProps) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
@@ -65,13 +92,68 @@ export function ForgeWorkflowPanel({
     null,
   );
   const [preview, setPreview] = useState<ForgeWorkflowPreview | null>(null);
-  const locked = useRef(false);
+  const [brief, setBrief] = useState("");
+  const [pendingSave, setPendingSave] = useState<ForgeSaveWorkflowInput | null>(null);
+  const [pendingStart, setPendingStart] = useState<{ key: string; requestId: string } | null>(null);
+  const locked = useRef<object | null>(null);
+  const startRequests = useRef(new Map<string, string>());
 
   function edit(original: ForgeWorkflow | null) {
     setDraft({ original, name: original?.name ?? "", steps: original?.steps ?? [], dirty: false });
     setFailure(null);
     setPreview(null);
   }
+
+  const acknowledged =
+    pendingSave === null
+      ? undefined
+      : workflows.find(
+          (workflow) =>
+            (pendingSave.id === undefined
+              ? workflow.revision === 1
+              : workflow.id === pendingSave.id &&
+                workflow.revision === pendingSave.expectedRevision + 1) &&
+            workflow.name === pendingSave.name &&
+            stepSignatures(workflow.steps) === stepSignatures(pendingSave.steps),
+        );
+  const started =
+    pendingStart === null
+      ? undefined
+      : runs?.find((run) => run.requestId === pendingStart.requestId);
+
+  const acceptPersistedSave = useEffectEvent((saved: ForgeWorkflow, token: object | null) => {
+    if (locked.current !== token) return;
+    locked.current = null;
+    setPendingSave(null);
+    setBusy(false);
+    edit(saved);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedule the server receipt reconciliation outside the form's render commit.
+  useEffect(() => {
+    if (!acknowledged) return;
+    const token = locked.current;
+    const timer = window.setTimeout(() => acceptPersistedSave(acknowledged, token), 0);
+    return () => window.clearTimeout(timer);
+  }, [acknowledged]);
+
+  const acceptPersistedStart = useEffectEvent((key: string, token: object | null) => {
+    if (locked.current !== token) return;
+    locked.current = null;
+    startRequests.current.delete(key);
+    setPendingStart(null);
+    setBusy(false);
+    setBrief("");
+    setPreview(null);
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- schedule a separate form update once the server reports the exact start request.
+  useEffect(() => {
+    if (!started || pendingStart === null) return;
+    const token = locked.current;
+    const timer = window.setTimeout(() => acceptPersistedStart(pendingStart.key, token), 0);
+    return () => window.clearTimeout(timer);
+  }, [pendingStart, started]);
 
   function change(patch: Partial<Pick<Draft, "name" | "steps">>) {
     setDraft((current) => current && { ...current, ...patch, dirty: true });
@@ -94,25 +176,43 @@ export function ForgeWorkflowPanel({
     change({ steps });
   }
 
-  async function perform(operation: () => Promise<void>) {
+  async function perform<Output>(
+    operation: () => Promise<Output>,
+    accept: (output: Output) => void,
+  ) {
     if (locked.current) return;
-    locked.current = true;
+    const operationToken = {};
+    locked.current = operationToken;
     setBusy(true);
     setFailure(null);
     try {
-      await operation();
+      const output = await operation();
+      if (locked.current === operationToken) accept(output);
     } catch (error) {
-      setFailure(isWorkflowError(error) || isTeamError(error) ? error : "unknown");
+      if (locked.current === operationToken) {
+        setFailure(isWorkflowError(error) || isTeamError(error) ? error : "unknown");
+      }
     } finally {
-      locked.current = false;
-      setBusy(false);
+      if (locked.current === operationToken) {
+        locked.current = null;
+        setPendingSave(null);
+        setPendingStart(null);
+        setBusy(false);
+      }
     }
   }
 
   const currentWorkflow =
-    failure && failure !== "unknown" && failure._tag === "ForgeWorkflowError"
+    failure &&
+    failure !== "unknown" &&
+    failure._tag === "ForgeWorkflowError" &&
+    failure.code === "workflow_revision_conflict"
       ? failure.currentWorkflow
       : undefined;
+  const recipientsChanged =
+    failure !== null &&
+    failure !== "unknown" &&
+    (failure.code === "workflow_recipients_changed" || failure.code === "revision_conflict");
   const eligible =
     draft !== null &&
     draft.name.trim() !== "" &&
@@ -125,29 +225,57 @@ export function ForgeWorkflowPanel({
   function save() {
     if (!draft || !canSave) return;
     const { original, name, steps } = draft;
-    void perform(async () =>
-      edit(
-        await onSave({
-          projectId,
-          name: name.trim(),
-          steps: steps.map((step) => ({ ...step, name: step.name.trim() })),
-          ...(original ? { id: original.id, expectedRevision: original.revision } : {}),
-        }),
-      ),
-    );
+    const input = {
+      projectId,
+      name: name.trim(),
+      steps: steps.map((step) => ({ ...step, name: step.name.trim() })),
+      ...(original ? { id: original.id, expectedRevision: original.revision } : {}),
+    };
+    setPendingSave(input);
+    void perform(() => onSave(input), edit);
   }
 
   function previewSaved() {
     const original = draft?.original;
     if (!original || draft.dirty) return;
-    void perform(async () =>
-      setPreview(
-        await onPreview({
+    void perform(
+      () =>
+        onPreview({
           projectId,
           id: original.id,
           expectedRevision: original.revision,
         }),
-      ),
+      setPreview,
+    );
+  }
+
+  function start() {
+    const text = brief.trim();
+    if (!onStart || !preview || !canEdit || text === "") return;
+    const expectedRecipients = preview.recipients.map((member) => ({
+      memberId: member.id,
+      expectedMemberRevision: member.revision,
+    }));
+    const { id, revision: expectedRevision } = preview.workflow;
+    const key = JSON.stringify([id, expectedRevision, expectedRecipients, text]);
+    const requestId = startRequests.current.get(key) ?? randomUUID();
+    startRequests.current.set(key, requestId);
+    setPendingStart({ key, requestId });
+    void perform(
+      () =>
+        onStart({
+          projectId,
+          id,
+          expectedRevision,
+          expectedRecipients,
+          brief: text,
+          requestId,
+        }),
+      () => {
+        startRequests.current.delete(key);
+        setBrief("");
+        setPreview(null);
+      },
     );
   }
 
@@ -158,7 +286,7 @@ export function ForgeWorkflowPanel({
         if (!locked.current) onOpenChange(next);
       }}
     >
-      <DialogPopup data-forge-theme="" className="sm:max-w-2xl">
+      <DialogPopup data-forge-theme="" className="max-h-[calc(100dvh-2rem)] sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
             <T>Workflows</T>
@@ -366,6 +494,10 @@ export function ForgeWorkflowPanel({
                     <p>
                       <T>A selected bot or model is unavailable.</T>
                     </p>
+                  ) : recipientsChanged ? (
+                    <p>
+                      <T>A recipient changed. Preview the workflow again.</T>
+                    </p>
                   ) : (
                     <p>
                       <T>Could not update this workflow.</T>
@@ -407,8 +539,41 @@ export function ForgeWorkflowPanel({
                   })}
                 </ol>
               ) : null}
+              {preview && onStart && canEdit ? (
+                <div className="space-y-2">
+                  <label className="block space-y-1 text-sm">
+                    <span>
+                      <T>Workflow task</T>
+                    </span>
+                    <Textarea
+                      value={brief}
+                      maxLength={8000}
+                      disabled={busy}
+                      onChange={(event) => setBrief(event.currentTarget.value)}
+                    />
+                  </label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy || brief.trim() === ""}
+                    onClick={start}
+                  >
+                    <T>Start workflow</T>
+                  </Button>
+                </div>
+              ) : null}
             </form>
           )}
+          {runs && onAdvance && onOpenThread ? (
+            <ForgeWorkflowRuns
+              runs={runs}
+              availableMembers={availableMembers}
+              canOperate={canEdit}
+              onAdvance={onAdvance}
+              onOpenThread={onOpenThread}
+              {...(canOpenThread === undefined ? {} : { canOpenThread })}
+            />
+          ) : null}
         </DialogPanel>
       </DialogPopup>
     </Dialog>

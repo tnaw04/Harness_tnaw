@@ -186,6 +186,8 @@ function ForgeRouteView() {
   const assign = useAtomCommand(forgeTeam.assign, { reportFailure: false });
   const saveWorkflow = useAtomCommand(forgeTeam.saveWorkflow, { reportFailure: false });
   const previewWorkflow = useAtomCommand(forgeTeam.previewWorkflow, { reportFailure: false });
+  const startWorkflow = useAtomCommand(forgeTeam.startWorkflow, { reportFailure: false });
+  const advanceWorkflow = useAtomCommand(forgeTeam.advanceWorkflow, { reportFailure: false });
   const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
@@ -292,6 +294,13 @@ function ForgeRouteView() {
     });
   }
 
+  function openForgeThread(threadId: string, mode?: "chat" | "diff" | "approval") {
+    if (!project) return;
+    const ref = scopeThreadRef(project.environmentId, ThreadId.make(threadId));
+    if (mode === "diff") useRightPanelStore.getState().open(ref, "diff");
+    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
+  }
+
   return (
     <SidebarInset {...area} role="main" className="h-dvh min-h-0 overflow-hidden">
       <WorkspacePageHeader electron className="bg-forge-surface" />
@@ -383,12 +392,7 @@ function ForgeRouteView() {
               },
             }
           : {})}
-        onOpenThread={(threadId, mode) => {
-          if (!project) return;
-          const ref = scopeThreadRef(project.environmentId, ThreadId.make(threadId));
-          if (mode === "diff") useRightPanelStore.getState().open(ref, "diff");
-          void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
-        }}
+        onOpenThread={openForgeThread}
         onOpenSessions={() =>
           void navigate({
             to: "/",
@@ -456,10 +460,11 @@ function ForgeRouteView() {
         : null}
       {selected && project && workflowProject === selected.key ? (
         <ForgeWorkflowPanel
-          key={selected.key}
+          key={`workflows:${selected.key}`}
           open
           projectId={project.id}
           workflows={query.data?.workflows ?? []}
+          runs={query.data?.workflowRuns ?? []}
           availableMembers={members.filter((member) => member.archivedAt === null)}
           canEdit={connected && canEditWorkflow && query.isSuccess}
           onOpenChange={(open) => setWorkflowProject(open ? selected.key : null)}
@@ -473,11 +478,29 @@ function ForgeRouteView() {
             if (result._tag === "Failure") throw squashAtomCommandFailure(result);
             return result.value;
           }}
+          onStart={async (input) => {
+            const result = await startWorkflow(
+              { environmentId: project.environmentId, input },
+              { signal: AbortSignal.timeout(15_000) },
+            );
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            return result.value;
+          }}
+          onAdvance={async (input) => {
+            const result = await advanceWorkflow(
+              { environmentId: project.environmentId, input },
+              { signal: AbortSignal.timeout(15_000) },
+            );
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            return result.value;
+          }}
+          onOpenThread={openForgeThread}
+          canOpenThread={(threadId) => threadsById.has(threadId)}
         />
       ) : null}
       {selected && project ? (
         <ForgeTeamDialog
-          key={selected.key}
+          key={`team:${selected.key}`}
           open={editingProject === selected.key}
           projectId={project.id}
           environment={{ id: project.environmentId, workspaceRoot: project.workspaceRoot }}

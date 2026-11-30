@@ -102,7 +102,8 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
     idleTtlMs: 60_000,
     refreshIntervalMs: 1_500,
     isFinal: (project) =>
-      project.assignments.every((assignment) => assignment.launchStatus !== "queued"),
+      project.assignments.every((assignment) => assignment.launchStatus !== "queued") &&
+      project.workflowRuns.every((run) => run.status !== "running"),
   });
   const watchProject = createEnvironmentSubscriptionAtomFamily(runtime, {
     label: "forge:watch-project",
@@ -139,6 +140,22 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
     label: "forge:preview-workflow",
     tag: WS_METHODS.forgePreviewWorkflow,
   });
+  const startWorkflow = createEnvironmentRpcCommand(runtime, {
+    label: "forge:start-workflow",
+    tag: WS_METHODS.forgeStartWorkflow,
+    onSettled: ({ environmentId, input }, registry) =>
+      Effect.sync(() =>
+        registry.refresh(readProject({ environmentId, input: { projectId: input.projectId } })),
+      ),
+  });
+  const advanceWorkflow = createEnvironmentRpcCommand(runtime, {
+    label: "forge:advance-workflow",
+    tag: WS_METHODS.forgeAdvanceWorkflow,
+    onSettled: ({ environmentId, input }, registry) =>
+      Effect.sync(() =>
+        registry.refresh(readProject({ environmentId, input: { projectId: input.projectId } })),
+      ),
+  });
   const upsertMember = createEnvironmentRpcCommand(runtime, {
     label: "forge:upsert-member",
     tag: WS_METHODS.forgeUpsertMember,
@@ -174,5 +191,7 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
     assign,
     saveWorkflow,
     previewWorkflow,
+    startWorkflow,
+    advanceWorkflow,
   };
 }

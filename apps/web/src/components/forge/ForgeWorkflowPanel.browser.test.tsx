@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   type ForgePreviewWorkflowInput,
   type ForgeSaveWorkflowInput,
+  type ForgeStartWorkflowInput,
   type ForgeWorkflow,
   type ForgeWorkflowPreview,
 } from "@t3tools/contracts";
@@ -64,19 +65,23 @@ it("saves reordered steps with the selected approval policy", async () => {
       })),
     };
   });
+  const start = vi.fn(async (_input: ForgeStartWorkflowInput) => {
+    throw new Error("Connection lost");
+  });
   await using _screen = await render(
     <ForgeWorkflowPanel
       open
       projectId={projectId}
       workflows={[workflow]}
       availableMembers={[
-        { id: authorId, name: "Bot viết" },
-        { id: reviewerId, name: "Bot duyệt" },
+        { id: authorId, name: "Bot viết", revision: 1 },
+        { id: reviewerId, name: "Bot duyệt", revision: 1 },
       ]}
       canEdit
       onOpenChange={() => undefined}
       onSave={save}
       onPreview={preview}
+      onStart={start}
     />,
   );
   const dialog = page.getByRole("dialog", { name: "Workflows" });
@@ -105,4 +110,21 @@ it("saves reordered steps with the selected approval policy", async () => {
     )
     .toBeVisible();
   expect(preview).toHaveBeenCalledWith({ projectId, id: workflow.id, expectedRevision: 2 });
+  await userEvent.fill(dialog.getByRole("textbox", { name: "Workflow task" }), "Kiểm tra bản sửa");
+  const startButton = dialog.getByRole("button", { name: "Start workflow" });
+  await userEvent.click(startButton);
+  await expect.element(dialog.getByRole("alert")).toBeVisible();
+  await userEvent.click(startButton);
+  await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+  expect(start.mock.calls[0]).toEqual(start.mock.calls[1]);
+  expect(start.mock.calls[0]?.[0]).toMatchObject({
+    projectId,
+    id: workflow.id,
+    expectedRevision: 2,
+    expectedRecipients: [
+      { memberId: reviewerId, expectedMemberRevision: 2 },
+      { memberId: authorId, expectedMemberRevision: 2 },
+    ],
+    brief: "Kiểm tra bản sửa",
+  });
 });

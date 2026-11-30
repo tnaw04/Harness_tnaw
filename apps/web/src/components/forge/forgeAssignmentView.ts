@@ -45,11 +45,14 @@ export function toForgeAssignmentSession(
     threadId: assignment.threadId,
     title: thread?.title ?? assignment.brief.split(/\r?\n/, 1)[0]!.slice(0, 100),
     goal: assignment.brief,
-    status: threadStatus(thread) ?? assignmentStatus[assignment.launchStatus],
+    status: assignment.cancelled
+      ? "stopped"
+      : (threadStatus(thread) ?? assignmentStatus[assignment.launchStatus]),
     updatedAt: thread?.updatedAt ?? assignment.createdAt,
     threadAvailable: thread !== undefined || assignment.launchStatus === "launched",
     errorMessage:
-      thread?.source.lastError ?? (assignment.launchStatus === "failed" ? launchFailure : null),
+      thread?.source.lastError ??
+      (assignment.launchStatus === "failed" && !assignment.cancelled ? launchFailure : null),
     hasDiff: thread?.latestRun !== null && thread?.latestRun !== undefined,
     retryOf: assignment.retryOf,
   };
