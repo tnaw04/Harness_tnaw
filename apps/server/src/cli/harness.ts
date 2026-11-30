@@ -17,6 +17,7 @@ import { Command, Flag } from "effect/cli";
 import packageJson from "../../package.json" with { type: "json" };
 import { projectLocationFlags } from "./config.ts";
 import { runHarnessChat, watchHarnessRun } from "./harnessChat.ts";
+import { harnessForgeCommands } from "./harnessForge.ts";
 import { cliText, reportHarnessError, type HarnessLanguage } from "./harnessLocale.ts";
 import { withHarnessRpc } from "./harnessRpc.ts";
 import {
@@ -219,6 +220,7 @@ export const harnessCli = Command.make("harness", {
       );
     }).pipe(Effect.tapError((error) => reportHarnessError(error, flags.lang))),
   ),
+  Command.withSubcommands(harnessForgeCommands),
 );
 
 export function runHarnessCli(args: ReadonlyArray<string>) {
