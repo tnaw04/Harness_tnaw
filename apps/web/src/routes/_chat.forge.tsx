@@ -202,6 +202,7 @@ function ForgeRouteView() {
     enabled: connected && selected !== undefined,
     key: `forge:${selected?.key ?? ""}`,
     intervalMs: LIVE_REFRESH_MIN_INTERVAL_MS,
+    refreshWhileIdle: true,
   });
   const members = mergeForgeMembers(query.data?.members ?? [], confirmed);
   const threadsById = new Map(

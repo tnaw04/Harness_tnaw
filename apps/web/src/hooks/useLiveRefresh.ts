@@ -34,9 +34,11 @@ function shouldRefreshOnInterval(input: {
   readonly now: number;
   readonly lastRefreshedAt: number;
   readonly lastInteractedAt: number;
+  readonly refreshWhileIdle: boolean;
 }): boolean {
   return (
-    input.now - input.lastInteractedAt < LIVE_REFRESH_IDLE_AFTER_MS && shouldLiveRefresh(input)
+    (input.refreshWhileIdle || input.now - input.lastInteractedAt < LIVE_REFRESH_IDLE_AFTER_MS) &&
+    shouldLiveRefresh(input)
   );
 }
 
@@ -83,6 +85,8 @@ export function useLiveRefresh(
      * long stale when shown.
      */
     readonly refreshOnShow?: boolean;
+    /** Keep a visible view up to date when another client can change its state. */
+    readonly refreshWhileIdle?: boolean;
   } = {},
 ): void {
   const {
@@ -90,6 +94,7 @@ export function useLiveRefresh(
     key,
     intervalMs = LIVE_REFRESH_INTERVAL_MS,
     refreshOnShow = false,
+    refreshWhileIdle = false,
   } = options;
   const runRefresh = useEffectEvent((viewId: string, now: number) => {
     if (refresh === null) return;
@@ -106,7 +111,7 @@ export function useLiveRefresh(
     const visible = () => document.visibilityState === "visible";
     const onArrival = () => {
       const now = Date.now();
-      if (now - lastInteractedAt >= LIVE_REFRESH_IDLE_AFTER_MS) return;
+      if (!refreshWhileIdle && now - lastInteractedAt >= LIVE_REFRESH_IDLE_AFTER_MS) return;
       const lastRefreshedAt = lastRefreshedAtByView.get(viewId);
       if (lastRefreshedAt === undefined) {
         lastRefreshedAtByView.set(viewId, now);
@@ -117,7 +122,15 @@ export function useLiveRefresh(
     const onInterval = () => {
       const now = Date.now();
       const lastRefreshedAt = lastRefreshedAtByView.get(viewId) ?? now;
-      if (shouldRefreshOnInterval({ visible: visible(), now, lastRefreshedAt, lastInteractedAt })) {
+      if (
+        shouldRefreshOnInterval({
+          visible: visible(),
+          now,
+          lastRefreshedAt,
+          lastInteractedAt,
+          refreshWhileIdle,
+        })
+      ) {
         read(now);
       }
     };
@@ -132,10 +145,12 @@ export function useLiveRefresh(
       syncTimer();
     };
 
-    const stopWatchingInteraction = watchInteraction(() => {
-      onArrival();
-      syncTimer();
-    });
+    const stopWatchingInteraction = refreshWhileIdle
+      ? undefined
+      : watchInteraction(() => {
+          onArrival();
+          syncTimer();
+        });
     if (refreshOnShow) {
       const now = Date.now();
       const lastRefreshedAt = lastRefreshedAtByView.get(viewId);
@@ -150,7 +165,7 @@ export function useLiveRefresh(
       clearInterval(timer);
       window.removeEventListener("focus", onArrival);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      stopWatchingInteraction();
+      stopWatchingInteraction?.();
     };
-  }, [enabled, viewId, intervalMs, refreshOnShow]);
+  }, [enabled, viewId, intervalMs, refreshOnShow, refreshWhileIdle]);
 }
