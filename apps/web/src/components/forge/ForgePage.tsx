@@ -406,9 +406,15 @@ export function ForgePage({
     : (activeMembers[0]?.id ?? null);
   const selectedMember = activeMembers.find((member) => member.id === resolvedSelectedId) ?? null;
 
-  const writeDisabled = syncState === "disconnected";
+  const writeDisabled = syncState !== "ready";
   const emptyMode: "no_project" | "no_team" | null =
-    projectName === null ? "no_project" : activeMembers.length === 0 ? "no_team" : null;
+    projectName === null
+      ? syncState === "syncing"
+        ? null
+        : "no_project"
+      : activeMembers.length === 0
+        ? "no_team"
+        : null;
 
   function handleSelectMember(memberId: string, opener?: HTMLElement | null) {
     setSelectedMemberId(memberId);
@@ -449,9 +455,9 @@ export function ForgePage({
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-forge-border bg-forge-surface px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="text-sm font-bold tracking-wide text-forge-ember">
+          <h1 className="text-sm font-bold tracking-wide text-forge-ember">
             <T>The Forge</T>
-          </span>
+          </h1>
           {projectSelectorSlot ?? (
             <span className="truncate rounded-md border border-forge-border bg-forge-bg px-2.5 py-1 text-xs font-medium text-forge-ink">
               {projectName ?? gt("No project", { $context: "Forge header project placeholder" })}
@@ -471,15 +477,17 @@ export function ForgePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={writeDisabled || projectName === null}
-            onClick={onOpenTeamConfig}
-          >
-            <UsersIcon />
-            <T>Team</T>
-          </Button>
+          {onOpenTeamConfig ? (
+            <Button
+              size="xs"
+              variant="outline"
+              disabled={writeDisabled || projectName === null}
+              onClick={onOpenTeamConfig}
+            >
+              <UsersIcon />
+              <T>Team</T>
+            </Button>
+          ) : null}
           {showWorkflowAction ? (
             <Button
               size="xs"
@@ -518,19 +526,21 @@ export function ForgePage({
           >
             <T>Reduced motion</T>
           </Button>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-pressed={soundEnabled}
-            aria-label={
-              soundEnabled
-                ? gt("Mute Forge sound effects", { $context: "Forge sound toggle" })
-                : gt("Enable Forge sound effects", { $context: "Forge sound toggle" })
-            }
-            onClick={handleToggleSound}
-          >
-            {soundEnabled ? <Volume2Icon /> : <VolumeXIcon />}
-          </Button>
+          {onSoundEnabledChange ? (
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-pressed={soundEnabled}
+              aria-label={
+                soundEnabled
+                  ? gt("Mute Forge sound effects", { $context: "Forge sound toggle" })
+                  : gt("Enable Forge sound effects", { $context: "Forge sound toggle" })
+              }
+              onClick={handleToggleSound}
+            >
+              {soundEnabled ? <Volume2Icon /> : <VolumeXIcon />}
+            </Button>
+          ) : null}
           {topBarExtraSlot}
           <Button
             size="icon-xs"
@@ -544,7 +554,7 @@ export function ForgePage({
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           {viewMode === "room" ? (
             <ForgeScene
               members={activeMembers}
@@ -577,10 +587,12 @@ export function ForgePage({
                   <p className="text-sm font-medium text-forge-ink">
                     <T>No bots configured for this project yet</T>
                   </p>
-                  <Button size="sm" disabled={writeDisabled} onClick={onOpenTeamConfig}>
-                    <UsersIcon />
-                    <T>Set up team</T>
-                  </Button>
+                  {onOpenTeamConfig ? (
+                    <Button size="sm" disabled={writeDisabled} onClick={onOpenTeamConfig}>
+                      <UsersIcon />
+                      <T>Set up team</T>
+                    </Button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="flex flex-col gap-2">
@@ -598,7 +610,7 @@ export function ForgePage({
           )}
 
           {workflowPanelSlot}
-        </main>
+        </div>
 
         {!isNarrow ? (
           <aside

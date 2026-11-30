@@ -1,7 +1,7 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
-import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { createFileRoute, Navigate, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
@@ -25,16 +25,21 @@ import { useEnvironments } from "../state/environments";
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
+  const { view, project } = Route.useSearch();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  if (isElectron && view !== "sessions") {
+    return <Navigate to="/forge" replace />;
+  }
+
+  return <IndexDraftLanding projectKey={project} />;
 }
 
-function IndexDraftLanding() {
+function IndexDraftLanding({ projectKey }: { readonly projectKey?: string | undefined }) {
   const projects = useProjects();
   const threads = useVisibleThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
@@ -45,12 +50,14 @@ function IndexDraftLanding() {
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
 
+  const availableProjects = projects.filter((project) => project.archivedAt == null);
   const mostRecentProject =
-    sortScopedProjectsForSidebar(
-      projects.filter((project) => project.archivedAt == null),
-      threads,
-      "updated_at",
-    )[0] ?? null;
+    availableProjects.find(
+      (project) =>
+        scopedProjectKey(scopeProjectRef(project.environmentId, project.id)) === projectKey,
+    ) ??
+    sortScopedProjectsForSidebar(availableProjects, threads, "updated_at")[0] ??
+    null;
   const attempt = startState.retryRequest;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
@@ -122,5 +129,9 @@ function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
 }
 
 export const Route = createFileRoute("/_chat/")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(search.view === "sessions" ? { view: "sessions" as const } : {}),
+    ...(typeof search.project === "string" ? { project: search.project } : {}),
+  }),
   component: ChatIndexRouteView,
 });

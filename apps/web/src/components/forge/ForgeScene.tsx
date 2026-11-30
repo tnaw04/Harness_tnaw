@@ -398,9 +398,11 @@ export function ForgeScene({
                   </T>
                 )}
               </p>
-              <Button size="sm" disabled={writeDisabled} onClick={onEmptyAction}>
-                {emptyMode === "no_project" ? <T>Open project</T> : <T>Set up team</T>}
-              </Button>
+              {onEmptyAction ? (
+                <Button size="sm" disabled={writeDisabled} onClick={onEmptyAction}>
+                  {emptyMode === "no_project" ? <T>Open project</T> : <T>Set up team</T>}
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : null}

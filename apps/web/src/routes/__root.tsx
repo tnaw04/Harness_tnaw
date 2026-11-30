@@ -384,7 +384,7 @@ function EventRouter({
         );
       useUiStateStore.getState().setProjectExpanded(bootstrapProjectKey, true);
 
-      if (readPathname() !== "/") {
+      if (isElectron || readPathname() !== "/") {
         return;
       }
       if (skipInitialBootstrapNavigationRef.current) {
