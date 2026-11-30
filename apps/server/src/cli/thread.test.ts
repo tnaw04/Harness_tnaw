@@ -23,6 +23,7 @@ import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
+import { harnessCli } from "./harness.ts";
 import {
   launchModelSelection,
   readLatestMessages,
@@ -51,6 +52,94 @@ vi.mock("../auth/EnvironmentAuth.ts", async (importOriginal) => {
 
 const threadId = ThreadId.make("thread-1");
 const runId = RunId.make("run-1");
+
+it.effect("Harness prints a receipt in JSON and picks a model from the chosen provider", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const baseDir = yield* fs.makeTempDirectoryScoped();
+    const projectId = ProjectId.make("harness-project");
+    yield* persistServerRuntimeState({
+      path: path.join(baseDir, "userdata", "server-runtime.json"),
+      state: yield* makePersistedServerRuntimeState({
+        config: { host: "127.0.0.1", devUrl: undefined },
+        port: 3_773,
+      }),
+    });
+    const call = vi.fn((tool: string, args: Readonly<Record<string, unknown>>) => {
+      switch (tool) {
+        case "t3_project_list":
+          return Effect.succeed({
+            structuredContent: {
+              projects: [{ id: projectId, title: "Harness", workspaceRoot: baseDir }],
+              nextCursor: null,
+            },
+          });
+        case "orchestrator_capabilities":
+          return Effect.succeed({
+            structuredContent: {
+              providers: [
+                { providerInstanceId: "codex", driverKind: "codex", models: [{ id: "qa-model" }] },
+                {
+                  providerInstanceId: "work-agy",
+                  driverKind: "antigravity",
+                  models: [{ id: "agy-model" }],
+                },
+                {
+                  providerInstanceId: "home-agy",
+                  driverKind: "antigravity",
+                  models: [{ id: "agy-model" }],
+                },
+              ],
+            },
+          });
+        case "t3_thread_launch":
+          assert.deepStrictEqual(args.modelSelection, { instanceId: "codex", model: "qa-model" });
+          assert.strictEqual(args.message, "Kiểm tra dự án");
+          return Effect.succeed({ structuredContent: { threadId, projectId, runId: null } });
+        default:
+          return Effect.die(`unexpected ${tool} call`);
+      }
+    });
+    using _session = vi
+      .spyOn(McpBridge, "mcpToolSession")
+      .mockReturnValue(Effect.succeed({ call }));
+    const run = (provider: string, extra: readonly string[] = []) =>
+      Command.runWith(harnessCli, { version: "0.0.0" })([
+        "-p",
+        "Kiểm tra dự án",
+        "--provider",
+        provider,
+        "--lang",
+        "en",
+        "--project",
+        projectId,
+        "--base-dir",
+        baseDir,
+        "--json",
+        ...extra,
+      ]);
+    yield* run("codex");
+    assert.strictEqual(
+      (yield* TestConsole.logLines).at(-1),
+      JSON.stringify({ threadId, projectId, runId: null }),
+    );
+    assert.deepStrictEqual(
+      call.mock.calls.map(([tool]) => tool),
+      ["t3_project_list", "orchestrator_capabilities", "t3_thread_launch"],
+    );
+    yield* run("codex", ["--model", "qa-model"]);
+    assert.deepStrictEqual(call.mock.calls.at(-2), [
+      "orchestrator_capabilities",
+      { search: "qa-model" },
+    ]);
+    yield* run("agy").pipe(Effect.flip);
+    assert.strictEqual(call.mock.calls.filter(([tool]) => tool === "t3_thread_launch").length, 2);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),
+  ),
+);
 
 it.effect(
   "start resolves home-relative project paths while preserving ids and relative paths",

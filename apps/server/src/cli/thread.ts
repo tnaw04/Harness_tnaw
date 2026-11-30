@@ -170,7 +170,7 @@ const ProjectListResult = Schema.Struct({
   nextCursor: Schema.NullOr(Schema.Int),
 });
 
-const ThreadLaunchResult = Schema.Struct({
+export const ThreadLaunchResult = Schema.Struct({
   threadId: ThreadId,
   projectId: ProjectId,
   runId: Schema.NullOr(RunId),
@@ -215,7 +215,7 @@ export type ThreadTools = ReturnType<typeof makeThreadTools>;
  * Signs in as a short-lived MCP client of the running server, the same way an
  * outside agent does, and revokes that session when the command ends.
  */
-const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
+export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E, R>(
   flags: { readonly baseDir: Option.Option<string>; readonly json: boolean },
   run: (tools: ThreadTools) => Effect.Effect<A, E, R>,
 ) {
@@ -259,7 +259,9 @@ const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function* <A, E,
   );
 });
 
-const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (argument: string) {
+export const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (
+  argument: string,
+) {
   const text =
     argument === "-"
       ? yield* Stdio.Stdio.pipe(
@@ -524,7 +526,7 @@ type WaitOutcome =
  * or background work. Only then is the work a later wait settles on this
  * send's own.
  */
-const threadIsIdle = Effect.fn("cli.thread.threadIsIdle")(function* (
+export const threadIsIdle = Effect.fn("cli.thread.threadIsIdle")(function* (
   tools: ThreadTools,
   threadId: ThreadId,
 ) {
@@ -651,7 +653,7 @@ export const waitForRun = Effect.fn("cli.thread.waitForRun")(function* (
  * With --json the result always reaches stdout, so a script keeps the thread
  * id even when the run fails.
  */
-const finishRun = Effect.fn("cli.thread.finishRun")(function* (
+export const finishRun = Effect.fn("cli.thread.finishRun")(function* (
   tools: ThreadTools,
   input: {
     readonly threadId: ThreadId;
@@ -773,7 +775,7 @@ const threadArgument = Argument.String("thread").pipe(Argument.withDescription("
 
 const decodeThreadIdValue = Schema.decodeUnknownEffect(ThreadId);
 const decodeTitle = Schema.decodeUnknownEffect(TrimmedNonEmptyString);
-const decodeThreadId = (value: string) =>
+export const decodeThreadId = (value: string) =>
   decodeThreadIdValue(value.trim()).pipe(
     Effect.mapError(() => new ThreadUsageError({ detail: `'${value}' is not a thread id.` })),
   );

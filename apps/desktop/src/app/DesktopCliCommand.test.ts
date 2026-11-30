@@ -15,7 +15,13 @@ import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
 const environmentFor = (
   path: Path.Path,
-  input: { home: string; baseDir: string; platform?: NodeJS.Platform; isPackaged?: boolean },
+  input: {
+    home: string;
+    baseDir: string;
+    platform?: NodeJS.Platform;
+    isPackaged?: boolean;
+    appImagePath?: string;
+  },
 ) =>
   DesktopEnvironment.DesktopEnvironment.of({
     path,
@@ -26,7 +32,7 @@ const environmentFor = (
     stateDir: path.join(input.baseDir, "userdata"),
     desktopSettingsPath: path.join(input.baseDir, "userdata", "desktop-settings.json"),
     serverRoot: "/opt/T3 Code/resources/app.asar",
-    appImagePath: Option.none(),
+    appImagePath: Option.fromUndefinedOr(input.appImagePath),
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
 
 const commandIn = (
@@ -94,6 +100,62 @@ const fakePowerShell = (initial: string, inherited: Record<string, string> = {})
 };
 
 it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
+  it.effect("refreshes the Harness launcher behind the same terminal link after an AppImage update", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const baseDir = path.join(home, "harness-tnaw");
+      const launcher = path.join(baseDir, "bin", "harness");
+      const link = path.join(home, ".local", "bin", "harness");
+      const installFrom = (appImagePath: string) =>
+        DesktopCliShim.install.pipe(
+          Effect.provideService(
+            DesktopEnvironment.DesktopEnvironment,
+            environmentFor(path, { home, baseDir, appImagePath }),
+          ),
+        );
+
+      yield* installFrom(path.join(home, "Harness-1.AppImage"));
+      expect(yield* fs.readFileString(launcher)).toContain("Harness-1.AppImage");
+      yield* fs.makeDirectory(path.dirname(link), { recursive: true });
+      yield* fs.symlink(launcher, link);
+      yield* installFrom(path.join(home, "Harness-2.AppImage"));
+
+      expect(yield* fs.readLink(link)).toBe(launcher);
+      expect(yield* fs.readFileString(link)).toContain("Harness-2.AppImage");
+    }),
+  );
+
+  it.effect("leaves an existing Harness launcher or symlink owned by another install in place", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const baseDir = path.join(home, "harness-tnaw");
+      const bin = path.join(baseDir, "bin");
+      const launcher = path.join(bin, "harness");
+      const install = DesktopCliShim.install.pipe(
+        Effect.provideService(
+          DesktopEnvironment.DesktopEnvironment,
+          environmentFor(path, { home, baseDir, appImagePath: path.join(home, "Harness.AppImage") }),
+        ),
+      );
+
+      yield* fs.makeDirectory(bin, { recursive: true });
+      yield* fs.writeFileString(launcher, "My harness command\n");
+      yield* install;
+      expect(yield* fs.readFileString(launcher)).toBe("My harness command\n");
+
+      yield* fs.remove(launcher);
+      const other = path.join(home, "other-harness");
+      yield* fs.symlink(other, launcher);
+      yield* install;
+      expect(yield* fs.readLink(launcher)).toBe(other);
+      expect(yield* fs.exists(other)).toBe(false);
+    }),
+  );
+
   it.effect("links the launcher onto PATH and removes only that link", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { PATH: "", SHELL: "/bin/zsh" };
