@@ -12,11 +12,16 @@ import {
   ForgeAssignmentReceipt,
   ForgeHandoffUpdate,
   ForgeMember,
+  ForgePreviewWorkflowInput,
   ForgeProject,
   ForgeReadProjectInput,
+  ForgeSaveWorkflowInput,
   ForgeTeamError,
   ForgeUpsertMemberInput,
   ForgeWatchProjectInput,
+  ForgeWorkflow,
+  ForgeWorkflowError,
+  ForgeWorkflowPreview,
 } from "./agentForge.ts";
 import {
   McpAppCallToolInput,
@@ -597,6 +602,8 @@ export const WS_METHODS = {
   forgeUpsertMember: "forge.upsertMember",
   forgeArchiveMember: "forge.archiveMember",
   forgeAssign: "forge.assign",
+  forgeSaveWorkflow: "forge.saveWorkflow",
+  forgePreviewWorkflow: "forge.previewWorkflow",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
@@ -2227,6 +2234,24 @@ const WsForgeAssignRpc = Rpc.make(WS_METHODS.forgeAssign, {
   error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
 });
 
+const ForgeTemplateRpcError = Schema.Union([
+  ForgeTeamError,
+  ForgeWorkflowError,
+  EnvironmentAuthorizationError,
+]);
+
+const WsForgeSaveWorkflowRpc = Rpc.make(WS_METHODS.forgeSaveWorkflow, {
+  payload: ForgeSaveWorkflowInput,
+  success: ForgeWorkflow,
+  error: ForgeTemplateRpcError,
+});
+
+const WsForgePreviewWorkflowRpc = Rpc.make(WS_METHODS.forgePreviewWorkflow, {
+  payload: ForgePreviewWorkflowInput,
+  success: ForgeWorkflowPreview,
+  error: ForgeTemplateRpcError,
+});
+
 const WsScheduledTasksSetEnabledRpc = Rpc.make(WS_METHODS.scheduledTasksSetEnabled, {
   payload: ScheduledTaskSetEnabledInput,
   success: ScheduledTaskMutationResult,
@@ -2385,6 +2410,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsForgeUpsertMemberRpc,
   WsForgeArchiveMemberRpc,
   WsForgeAssignRpc,
+  WsForgeSaveWorkflowRpc,
+  WsForgePreviewWorkflowRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,

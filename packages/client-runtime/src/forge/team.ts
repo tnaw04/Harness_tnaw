@@ -127,6 +127,18 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
     label: "forge:assign",
     tag: WS_METHODS.forgeAssign,
   });
+  const saveWorkflow = createEnvironmentRpcCommand(runtime, {
+    label: "forge:save-workflow",
+    tag: WS_METHODS.forgeSaveWorkflow,
+    onSettled: ({ environmentId, input }, registry) =>
+      Effect.sync(() =>
+        registry.refresh(readProject({ environmentId, input: { projectId: input.projectId } })),
+      ),
+  });
+  const previewWorkflow = createEnvironmentRpcCommand(runtime, {
+    label: "forge:preview-workflow",
+    tag: WS_METHODS.forgePreviewWorkflow,
+  });
   const upsertMember = createEnvironmentRpcCommand(runtime, {
     label: "forge:upsert-member",
     tag: WS_METHODS.forgeUpsertMember,
@@ -153,5 +165,14 @@ export function createForgeTeamAtoms<R, E>(runtime: Atom.AtomRuntime<Environment
         registry.refresh(readProject({ environmentId, input: { projectId: input.projectId } })),
       ),
   });
-  return { readProject, watchProject, confirmedMembersAtom, upsertMember, archiveMember, assign };
+  return {
+    readProject,
+    watchProject,
+    confirmedMembersAtom,
+    upsertMember,
+    archiveMember,
+    assign,
+    saveWorkflow,
+    previewWorkflow,
+  };
 }

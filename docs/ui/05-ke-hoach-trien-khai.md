@@ -111,11 +111,15 @@
 
 **Điểm nghiệm thu** · Lò Rèn nhận và phản ánh việc thật của ba CLI. Người dùng giao đúng bot, trả lời hoặc duyệt, xem kết quả, theo dõi bàn giao và tải lại mà không sinh tác vụ trùng.
 
+**Đã chạy trên AppImage Linux** · Claude nhận việc trực tiếp, bàn giao theo ID cho một bot Claude khác và trả kết quả trong phiên con. Lò Rèn nhận hoạt động trực tiếp và mở đúng phiên. Đợt nghiệm thu liên CLI còn ca Codex → Claude và ca có AGY trong cấu hình thử riêng.
+
 ## Đợt 4 · Luồng nhiều bước do chủ dự án định nghĩa
 
 ### 4.1 · Lưu mẫu và xác nhận cấu hình chạy
 
 **Tệp dự kiến** · `agentForge.ts`, `ForgeWorkflowService.ts`, migration workflow, `apps/web/src/components/forge/ForgeWorkflowPanel.tsx` và test.
+
+**Hợp đồng mẫu** · `forge.saveWorkflow` tạo hoặc sửa mẫu theo `expectedRevision`, `forge.readProject` trả danh sách mẫu, và `forge.previewWorkflow` trả mẫu cùng cấu hình hiện tại của từng bước. Mỗi dự án có danh sách riêng trong SQLite. ID bước giữ nguyên khi đổi thứ tự. Chỉ lượt chạy mới ghi bản chụp đã xác nhận.
 
 - [ ] Viết ca tạo mẫu, đổi thứ tự bước, chọn chính sách duyệt, bot đã lưu trữ và xem trước người nhận theo phiên bản hiện tại.
 - [ ] Thêm form bước tuần tự và cấu hình `manual` hoặc `automatic` khi chuyển sang bước kế tiếp. Kiểm tra bot đang khả dụng trước khi chạy. Tạo bản chụp cấu hình xác nhận cùng lượt chạy.

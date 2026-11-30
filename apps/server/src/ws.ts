@@ -129,6 +129,7 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as ForgeTeam from "./orchestration-v2/forge/ForgeTeamService.ts";
 import * as ForgeAssignments from "./orchestration-v2/forge/ForgeAssignmentService.ts";
 import * as ForgeProjection from "./orchestration-v2/forge/ForgeProjectProjection.ts";
+import * as ForgeWorkflows from "./orchestration-v2/forge/ForgeWorkflowService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1491,6 +1492,7 @@ export const layerWsRpc = (
       const forgeTeam = yield* ForgeTeam.make;
       const forgeAssignments = yield* ForgeAssignments.make;
       const forgeProjection = yield* ForgeProjection.make;
+      const forgeWorkflows = yield* ForgeWorkflows.make;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2350,12 +2352,15 @@ export const layerWsRpc = (
           const team = yield* forgeTeam.readProject(input);
           const assignments = yield* forgeAssignments.list(input.projectId);
           const activity = yield* forgeProjection.read(input.projectId);
-          return { ...team, assignments, ...activity };
+          const workflows = yield* forgeWorkflows.list(input.projectId);
+          return { ...team, assignments, ...activity, workflows };
         }),
         [WS_METHODS.forgeWatchProject]: (input) =>
           Stream.unwrap(forgeTeam.readProject(input).pipe(Effect.as(forgeProjection.watch(input)))),
         [WS_METHODS.forgeUpsertMember]: (input) => forgeTeam.upsertMember(input),
         [WS_METHODS.forgeArchiveMember]: (input) => forgeTeam.archiveMember(input),
+        [WS_METHODS.forgeSaveWorkflow]: (input) => forgeWorkflows.save(input),
+        [WS_METHODS.forgePreviewWorkflow]: (input) => forgeWorkflows.preview(input),
         [WS_METHODS.forgeAssign]: (input) =>
           startup
             .enqueueCommand(forgeAssignments.assign(input))

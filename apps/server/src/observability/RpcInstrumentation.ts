@@ -104,6 +104,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.forgeUpsertMember]: "orchestration",
   [WS_METHODS.forgeArchiveMember]: "orchestration",
   [WS_METHODS.forgeAssign]: "orchestration",
+  [WS_METHODS.forgeSaveWorkflow]: "orchestration",
+  [WS_METHODS.forgePreviewWorkflow]: "orchestration",
   [WS_METHODS.scheduledTasksSetEnabled]: "scheduledTasks",
   [WS_METHODS.scheduledTasksDelete]: "scheduledTasks",
   [WS_METHODS.scheduledTasksRunNow]: "scheduledTasks",

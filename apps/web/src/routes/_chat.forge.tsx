@@ -31,6 +31,7 @@ import {
 } from "../components/forge/ForgeAssignDialog";
 import { ForgePage } from "../components/forge/ForgePage";
 import { ForgeTeamDialog } from "../components/forge/ForgeTeamDialog";
+import { ForgeWorkflowPanel } from "../components/forge/ForgeWorkflowPanel";
 import {
   isForgeSessionActive,
   resolveAggregatedMemberStatus,
@@ -96,6 +97,7 @@ function ForgeRouteView() {
   const threads = useThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const [editingProject, setEditingProject] = useState<string | null>(null);
+  const [workflowProject, setWorkflowProject] = useState<string | null>(null);
   const draftOrder = useRef(0);
   const [taskDraft, setTaskDraft] = useState<{
     projectKey: string;
@@ -176,9 +178,14 @@ function ForgeRouteView() {
   const canAssign = useAtomValue(
     project ? forgeTeam.assign.permissionAtom(project.environmentId) : noTeamPermission,
   );
+  const canEditWorkflow = useAtomValue(
+    project ? forgeTeam.saveWorkflow.permissionAtom(project.environmentId) : noTeamPermission,
+  );
   const upsert = useAtomCommand(forgeTeam.upsertMember, { reportFailure: false });
   const archive = useAtomCommand(forgeTeam.archiveMember, { reportFailure: false });
   const assign = useAtomCommand(forgeTeam.assign, { reportFailure: false });
+  const saveWorkflow = useAtomCommand(forgeTeam.saveWorkflow, { reportFailure: false });
+  const previewWorkflow = useAtomCommand(forgeTeam.previewWorkflow, { reportFailure: false });
   const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
   });
@@ -299,6 +306,7 @@ function ForgeRouteView() {
               onChange={(event) => {
                 const key = event.currentTarget.value;
                 setEditingProject(null);
+                setWorkflowProject(null);
                 setTaskDraft(null);
                 rememberProject(key);
                 void navigate({ to: "/forge", search: { project: key } });
@@ -324,6 +332,8 @@ function ForgeRouteView() {
         }
         members={sceneMembers}
         handoffs={handoffs}
+        showWorkflowAction
+        onOpenWorkflows={() => setWorkflowProject(selected?.key ?? null)}
         {...(acceptedAssignment
           ? {
               focusSession: {
@@ -444,6 +454,27 @@ function ForgeRouteView() {
             />
           ))
         : null}
+      {selected && project && workflowProject === selected.key ? (
+        <ForgeWorkflowPanel
+          key={selected.key}
+          open
+          projectId={project.id}
+          workflows={query.data?.workflows ?? []}
+          availableMembers={members.filter((member) => member.archivedAt === null)}
+          canEdit={connected && canEditWorkflow && query.isSuccess}
+          onOpenChange={(open) => setWorkflowProject(open ? selected.key : null)}
+          onSave={async (input) => {
+            const result = await saveWorkflow({ environmentId: project.environmentId, input });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            return result.value;
+          }}
+          onPreview={async (input) => {
+            const result = await previewWorkflow({ environmentId: project.environmentId, input });
+            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            return result.value;
+          }}
+        />
+      ) : null}
       {selected && project ? (
         <ForgeTeamDialog
           key={selected.key}

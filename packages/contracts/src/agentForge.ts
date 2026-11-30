@@ -121,12 +121,80 @@ export const ForgeHandoffUpdate = Schema.Union([
 ]);
 export type ForgeHandoffUpdate = typeof ForgeHandoffUpdate.Type;
 
+export const ForgeWorkflowId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
+  Schema.brand("ForgeWorkflowId"),
+);
+export type ForgeWorkflowId = typeof ForgeWorkflowId.Type;
+
+export const ForgeWorkflowStepId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
+  Schema.brand("ForgeWorkflowStepId"),
+);
+export type ForgeWorkflowStepId = typeof ForgeWorkflowStepId.Type;
+
+const ForgeWorkflowStep = Schema.Struct({
+  id: ForgeWorkflowStepId,
+  name: ForgeMemberDraft.fields.name,
+  memberId: ForgeMemberId,
+  instructions: ForgeMemberDraft.fields.instructions,
+  transition: Schema.Literals(["manual", "automatic"]),
+});
+export type ForgeWorkflowStep = typeof ForgeWorkflowStep.Type;
+
+const forgeWorkflowFields = {
+  projectId: ProjectId,
+  name: ForgeMemberDraft.fields.name,
+  steps: Schema.Array(ForgeWorkflowStep).check(Schema.isMinLength(1)),
+};
+
+export const ForgeWorkflow = Schema.Struct({
+  ...forgeWorkflowFields,
+  id: ForgeWorkflowId,
+  revision: PositiveInt,
+  updatedAt: IsoDateTime,
+});
+export type ForgeWorkflow = typeof ForgeWorkflow.Type;
+
+export const ForgePreviewWorkflowInput = Schema.Struct({
+  projectId: ProjectId,
+  id: ForgeWorkflowId,
+  expectedRevision: PositiveInt,
+});
+export type ForgePreviewWorkflowInput = typeof ForgePreviewWorkflowInput.Type;
+
+export const ForgeSaveWorkflowInput = Schema.Union([
+  Schema.Struct({
+    ...forgeWorkflowFields,
+    id: Schema.optionalKey(Schema.Never),
+    expectedRevision: Schema.optionalKey(Schema.Never),
+  }),
+  Schema.Struct({
+    ...forgeWorkflowFields,
+    ...ForgePreviewWorkflowInput.fields,
+  }),
+]);
+export type ForgeSaveWorkflowInput = typeof ForgeSaveWorkflowInput.Type;
+
+export const ForgeWorkflowPreview = Schema.Struct({
+  workflow: ForgeWorkflow,
+  recipients: Schema.Array(ForgeMember),
+});
+export type ForgeWorkflowPreview = typeof ForgeWorkflowPreview.Type;
+
+export class ForgeWorkflowError extends Schema.TaggedError<ForgeWorkflowError>()(
+  "ForgeWorkflowError",
+  {
+    code: Schema.Literals(["workflow_not_found", "workflow_revision_conflict", "duplicate_step"]),
+    currentWorkflow: Schema.optionalKey(ForgeWorkflow),
+  },
+) {}
+
 export const ForgeProject = Schema.Struct({
   projectId: ProjectId,
   members: Schema.Array(ForgeMember),
   assignments: Schema.Array(ForgeAssignment).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   handoffs: Schema.Array(ForgeHandoff).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   cursor: Schema.optionalKey(NonNegativeInt),
+  workflows: Schema.Array(ForgeWorkflow).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 
 const ForgeCreateMemberInput = Schema.Struct({

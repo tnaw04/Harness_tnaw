@@ -55,6 +55,15 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("requires write access to save a Forge workflow", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.forgeSaveWorkflow)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.forgePreviewWorkflow)).toBe(
+      AuthOrchestrationReadScope,
+    );
+  });
+
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
     for (const method of [
       WS_METHODS.scheduledTasksListWebhookDeliveries,
