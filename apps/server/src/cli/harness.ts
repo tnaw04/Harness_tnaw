@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   OrchestratorMcpProviderCapability,
   OrchestratorMcpThreadSendResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
@@ -15,27 +16,21 @@ import { Command, Flag } from "effect/cli";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { projectLocationFlags } from "./config.ts";
+import { runHarnessChat, watchHarnessRun } from "./harnessChat.ts";
+import { cliText, reportHarnessError, type HarnessLanguage } from "./harnessLocale.ts";
+import { withHarnessRpc } from "./harnessRpc.ts";
 import {
   decodeThreadId,
   finishRun,
   readMessageArgument,
   resolveProject,
   ThreadLaunchResult,
-  ThreadNeedsInputError,
-  ThreadProjectNotFoundError,
-  ThreadServerNotRunningError,
   ThreadUsageError,
   threadIsIdle,
   titleFromMessage,
   withThreadTools,
   type ThreadTools,
 } from "./thread.ts";
-
-export type HarnessLanguage = "vi" | "en";
-
-function cliText(language: HarnessLanguage, vietnamese: string, english: string): string {
-  return language === "vi" ? vietnamese : english;
-}
 
 const { providerInstanceId, driverKind, models } = OrchestratorMcpProviderCapability.fields;
 const Capabilities = Schema.Struct({
@@ -84,49 +79,36 @@ const resolveHarnessModel = Effect.fn("cli.harness.model")(function* (
   return { instanceId: selected.providerInstanceId, model: model ?? selected.models[0]!.id };
 });
 
-const projectFlag = Flag.String("project").pipe(Flag.optional);
-const providerFlag = Flag.String("provider").pipe(Flag.optional);
-const modelFlag = Flag.String("model").pipe(Flag.optional);
-const resumeFlag = Flag.String("resume").pipe(Flag.optional);
-const printFlag = Flag.String("print").pipe(Flag.withAlias("p"), Flag.optional);
-const jsonFlag = Flag.Boolean("json").pipe(Flag.withDefault(false));
-const languageFlag = Flag.Literals("lang", ["vi", "en"]).pipe(Flag.withDefault("vi"));
+const projectFlag = Flag.String("project").pipe(
+  Flag.withDescription("ID hoặc đường dẫn dự án. Mặc định là thư mục hiện tại."),
+  Flag.optional,
+);
+const providerFlag = Flag.String("provider").pipe(
+  Flag.withDescription("ID kết nối provider hoặc loại CLI, ví dụ codex, claude, agy."),
+  Flag.optional,
+);
+const modelFlag = Flag.String("model").pipe(
+  Flag.withDescription("ID model trong danh sách của provider."),
+  Flag.optional,
+);
+const resumeFlag = Flag.String("resume").pipe(
+  Flag.withDescription("Tiếp tục phiên Harness theo ID."),
+  Flag.optional,
+);
+const printFlag = Flag.String("print").pipe(
+  Flag.withAlias("p"),
+  Flag.withDescription("Gửi một prompt rồi thoát. Dùng - để đọc prompt từ stdin."),
+  Flag.optional,
+);
+const jsonFlag = Flag.Boolean("json").pipe(
+  Flag.withDescription("Ghi một đối tượng JSON ra stdout khi chạy với -p."),
+  Flag.withDefault(false),
+);
+const languageFlag = Flag.Literals("lang", ["vi", "en"]).pipe(
+  Flag.withDescription("Ngôn ngữ thông báo. Mặc định vi."),
+  Flag.withDefault("vi"),
+);
 const encodeThreadReceipt = Schema.encodeSync(Schema.fromJsonString(ThreadLaunchResult));
-const isServerNotRunning = Schema.is(ThreadServerNotRunningError);
-const isProjectNotFound = Schema.is(ThreadProjectNotFoundError);
-const isNeedsInput = Schema.is(ThreadNeedsInputError);
-
-function reportHarnessError(error: unknown, language: HarnessLanguage) {
-  if (isServerNotRunning(error)) {
-    return Console.error(
-      cliText(
-        language,
-        `Chưa thấy server Harness ở ${error.baseDir}. Mở app Harness rồi chạy lại.`,
-        `No Harness server is running at ${error.baseDir}. Open the Harness app, then retry.`,
-      ),
-    );
-  }
-  if (isProjectNotFound(error)) {
-    return Console.error(
-      cliText(
-        language,
-        "Không tìm thấy dự án. Hãy thêm dự án trong Harness hoặc truyền --project.",
-        "Project not found. Add it in Harness or pass --project.",
-      ),
-    );
-  }
-  if (isNeedsInput(error)) {
-    return Console.error(
-      cliText(
-        language,
-        `Phiên ${error.threadId} đang chờ phản hồi.`,
-        `Thread ${error.threadId} is waiting for input.`,
-      ),
-    );
-  }
-  return Console.error(error instanceof Error ? error.message : String(error));
-}
-
 const launchHarnessThread = Effect.fn("cli.harness.launch")(function* (
   tools: ThreadTools,
   input: {
@@ -166,12 +148,12 @@ export const harnessCli = Command.make("harness", {
   ),
   Command.withHandler((flags) =>
     Effect.gen(function* () {
-      if (Option.isNone(flags.print)) {
+      if (flags.json && Option.isNone(flags.print)) {
         return yield* new ThreadUsageError({
           detail: cliText(
             flags.lang,
-            "Dùng -p để gửi prompt. Xem harness --help.",
-            "Pass -p to send a prompt. See harness --help.",
+            "--json cần một prompt qua -p.",
+            "--json requires a prompt with -p.",
           ),
         });
       }
@@ -187,48 +169,52 @@ export const harnessCli = Command.make("harness", {
           ),
         });
       }
-      const message = yield* readMessageArgument(flags.print.value);
+      const resume = Option.isSome(flags.resume)
+        ? yield* decodeThreadId(flags.resume.value)
+        : undefined;
       yield* withThreadTools(flags, (tools) =>
         Effect.gen(function* () {
-          if (Option.isSome(flags.resume)) {
-            const threadId = yield* decodeThreadId(flags.resume.value);
-            const followWakes = yield* threadIsIdle(tools, threadId);
-            const sent = yield* tools.call(
-              "t3_thread_send",
-              { threadId, message, mode: "queue" },
-              OrchestratorMcpThreadSendResult,
+          const send = (message: string, threadId: ThreadId | undefined) =>
+            threadId === undefined
+              ? launchHarnessThread(
+                  tools,
+                  {
+                    project: Option.getOrElse(flags.project, () => "."),
+                    message,
+                    provider: Option.getOrUndefined(flags.provider),
+                    model: Option.getOrUndefined(flags.model),
+                  },
+                  flags.lang,
+                )
+              : tools.call(
+                  "t3_thread_send",
+                  { threadId, message, mode: "queue" },
+                  OrchestratorMcpThreadSendResult,
+                );
+          if (Option.isNone(flags.print)) {
+            return yield* withHarnessRpc(flags, (rpc) =>
+              runHarnessChat(rpc, { language: flags.lang, resume, send }),
             );
-            return yield* finishRun(tools, {
-              threadId,
-              runId: sent.runId,
-              json: flags.json,
-              followWakes,
-            });
           }
-          const thread = yield* launchHarnessThread(
-            tools,
-            {
-              project: Option.getOrElse(flags.project, () => "."),
-              message,
-              provider: Option.getOrUndefined(flags.provider),
-              model: Option.getOrUndefined(flags.model),
-            },
-            flags.lang,
-          );
+          const message = yield* readMessageArgument(flags.print.value);
+          const followWakes =
+            flags.json && (resume === undefined || (yield* threadIsIdle(tools, resume)));
+          const thread = yield* send(message, resume);
           if (thread.runId === null) {
-            return yield* Console.log(flags.json ? encodeThreadReceipt(thread) : thread.threadId);
-          }
-          if (!flags.json) {
-            yield* Console.error(
-              cliText(flags.lang, `Phiên ${thread.threadId}`, `Thread ${thread.threadId}`),
+            return yield* Console.log(
+              flags.json && "projectId" in thread ? encodeThreadReceipt(thread) : thread.threadId,
             );
           }
-          return yield* finishRun(tools, {
-            threadId: thread.threadId,
-            runId: thread.runId,
-            json: flags.json,
-            followWakes: true,
-          });
+          const turn = { threadId: thread.threadId, runId: thread.runId };
+          if (flags.json) {
+            return yield* finishRun(tools, { ...turn, json: true, followWakes });
+          }
+          yield* Console.error(
+            cliText(flags.lang, `Phiên ${thread.threadId}`, `Thread ${thread.threadId}`),
+          );
+          return yield* withHarnessRpc(flags, (rpc) =>
+            watchHarnessRun(rpc, { ...turn, language: flags.lang }),
+          );
         }),
       );
     }).pipe(Effect.tapError((error) => reportHarnessError(error, flags.lang))),
