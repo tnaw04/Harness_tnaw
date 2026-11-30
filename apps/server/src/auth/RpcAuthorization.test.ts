@@ -55,10 +55,14 @@ describe("RPC authorization scopes", () => {
     );
   });
 
-  it("requires write access to save a Forge workflow", () => {
-    expect(requiredScopeForRpcMethod(WS_METHODS.forgeSaveWorkflow)).toBe(
-      AuthOrchestrationOperateScope,
-    );
+  it("requires operate access to save, start, or advance a Forge workflow", () => {
+    for (const method of [
+      WS_METHODS.forgeSaveWorkflow,
+      WS_METHODS.forgeStartWorkflow,
+      WS_METHODS.forgeAdvanceWorkflow,
+    ]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
     expect(requiredScopeForRpcMethod(WS_METHODS.forgePreviewWorkflow)).toBe(
       AuthOrchestrationReadScope,
     );

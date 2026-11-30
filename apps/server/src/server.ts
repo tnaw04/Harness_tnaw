@@ -113,6 +113,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
 import * as ForgeAssignments from "./orchestration-v2/forge/ForgeAssignmentService.ts";
 import * as ForgeTeam from "./orchestration-v2/forge/ForgeTeamService.ts";
+import * as ForgeWorkflowRuns from "./orchestration-v2/forge/ForgeWorkflowRunService.ts";
 import * as Schedule from "effect/Schedule";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
@@ -957,15 +958,21 @@ const layerMakeServer = Layer.unwrap(
         );
       }),
     );
-    const layerForgeAssignments = Layer.effectDiscard(
+    const layerForgeWorker = Layer.effectDiscard(
       Effect.gen(function* () {
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const assignments = yield* ForgeAssignments.make;
+        const workflowRuns = yield* ForgeWorkflowRuns.make;
         yield* startup.awaitCommandReady.pipe(
           Effect.andThen(
-            assignments.launchPending.pipe(
-              Effect.catch(() =>
-                Effect.logWarning("Unable to process the Forge assignment queue."),
+            workflowRuns.tick.pipe(
+              Effect.catch(() => Effect.logWarning("Unable to read the Forge workflow queue.")),
+              Effect.andThen(
+                assignments.launchPending.pipe(
+                  Effect.catch(() =>
+                    Effect.logWarning("Unable to process the Forge assignment queue."),
+                  ),
+                ),
               ),
               Effect.repeat(Schedule.spaced("1 second")),
             ),
@@ -1379,7 +1386,7 @@ const layerMakeServer = Layer.unwrap(
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,
-      layerForgeAssignments,
+      layerForgeWorker,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,

@@ -7,6 +7,7 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
+  ForgeAdvanceWorkflowInput,
   ForgeArchiveMemberInput,
   ForgeAssignInput,
   ForgeAssignmentReceipt,
@@ -16,12 +17,14 @@ import {
   ForgeProject,
   ForgeReadProjectInput,
   ForgeSaveWorkflowInput,
+  ForgeStartWorkflowInput,
   ForgeTeamError,
   ForgeUpsertMemberInput,
   ForgeWatchProjectInput,
   ForgeWorkflow,
   ForgeWorkflowError,
   ForgeWorkflowPreview,
+  ForgeWorkflowRun,
 } from "./agentForge.ts";
 import {
   McpAppCallToolInput,
@@ -604,6 +607,8 @@ export const WS_METHODS = {
   forgeAssign: "forge.assign",
   forgeSaveWorkflow: "forge.saveWorkflow",
   forgePreviewWorkflow: "forge.previewWorkflow",
+  forgeStartWorkflow: "forge.startWorkflow",
+  forgeAdvanceWorkflow: "forge.advanceWorkflow",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
@@ -2234,7 +2239,7 @@ const WsForgeAssignRpc = Rpc.make(WS_METHODS.forgeAssign, {
   error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
 });
 
-const ForgeTemplateRpcError = Schema.Union([
+const ForgeWorkflowRpcError = Schema.Union([
   ForgeTeamError,
   ForgeWorkflowError,
   EnvironmentAuthorizationError,
@@ -2243,13 +2248,25 @@ const ForgeTemplateRpcError = Schema.Union([
 const WsForgeSaveWorkflowRpc = Rpc.make(WS_METHODS.forgeSaveWorkflow, {
   payload: ForgeSaveWorkflowInput,
   success: ForgeWorkflow,
-  error: ForgeTemplateRpcError,
+  error: ForgeWorkflowRpcError,
 });
 
 const WsForgePreviewWorkflowRpc = Rpc.make(WS_METHODS.forgePreviewWorkflow, {
   payload: ForgePreviewWorkflowInput,
   success: ForgeWorkflowPreview,
-  error: ForgeTemplateRpcError,
+  error: ForgeWorkflowRpcError,
+});
+
+const WsForgeStartWorkflowRpc = Rpc.make(WS_METHODS.forgeStartWorkflow, {
+  payload: ForgeStartWorkflowInput,
+  success: ForgeWorkflowRun,
+  error: ForgeWorkflowRpcError,
+});
+
+const WsForgeAdvanceWorkflowRpc = Rpc.make(WS_METHODS.forgeAdvanceWorkflow, {
+  payload: ForgeAdvanceWorkflowInput,
+  success: ForgeWorkflowRun,
+  error: ForgeWorkflowRpcError,
 });
 
 const WsScheduledTasksSetEnabledRpc = Rpc.make(WS_METHODS.scheduledTasksSetEnabled, {
@@ -2412,6 +2429,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsForgeAssignRpc,
   WsForgeSaveWorkflowRpc,
   WsForgePreviewWorkflowRpc,
+  WsForgeStartWorkflowRpc,
+  WsForgeAdvanceWorkflowRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,

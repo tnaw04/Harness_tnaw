@@ -25,7 +25,22 @@ import * as Team from "./ForgeTeamService.ts";
 
 const snapshot = Schema.fromJsonString(ForgeMember);
 const decodeRows = Schema.decodeUnknownEffect(
-  Schema.Array(ForgeAssignment.mapFields((fields) => ({ ...fields, member: snapshot }))),
+  Schema.Array(
+    ForgeAssignment.mapFields((fields) => ({
+      ...fields,
+      member: snapshot,
+      launchCancelled: Schema.Literals([0, 1]),
+    })),
+  ),
+);
+const decodeInternalRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    ForgeAssignment.mapFields((fields) => ({
+      ...fields,
+      member: snapshot,
+      workflowContext: Schema.NullOr(Schema.String),
+    })),
+  ),
 );
 const encodeSnapshot = Schema.encodeEffect(snapshot);
 const persistenceError = () => new ForgeTeamError({ code: "persistence" });
@@ -55,29 +70,59 @@ export const make = Effect.gen(function* () {
     assignment_id AS "assignmentId", thread_id AS "threadId", request_id AS "requestId",
     member_snapshot_json AS member,
     brief, retry_of AS "retryOf", created_at AS "createdAt", runtime_mode AS "runtimeMode",
-    launch_status AS "launchStatus"
+    launch_status AS "launchStatus", launch_cancelled AS "launchCancelled"
   `;
 
   const list = (projectId: ProjectId) =>
     sql`
       SELECT ${columns} FROM forge_assignments WHERE project_id = ${projectId}
       ORDER BY created_at DESC, assignment_id
-    `.pipe(Effect.flatMap(decodeRows), Effect.mapError(persistenceError));
+    `.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.map((rows) =>
+        rows.map(({ launchCancelled, ...assignment }): ForgeAssignment =>
+          launchCancelled === 1
+            ? { ...assignment, launchStatus: "failed", cancelled: true }
+            : assignment,
+        ),
+      ),
+      Effect.mapError(persistenceError),
+    );
 
-  const assign = (input: ForgeAssignInput) =>
+  const launchStatus = (projectId: ProjectId, assignmentId: ForgeAssignmentId) =>
+    sql<{ readonly launchStatus: ForgeAssignment["launchStatus"] | "cancelled" }>`
+      SELECT CASE WHEN launch_cancelled = 1 THEN 'cancelled' ELSE launch_status END AS "launchStatus"
+      FROM forge_assignments WHERE project_id = ${projectId} AND assignment_id = ${assignmentId}
+    `.pipe(
+      Effect.map((rows) => rows[0]?.launchStatus),
+      Effect.mapError(persistenceError),
+    );
+
+  const cancelPending = (projectId: ProjectId, assignmentId: ForgeAssignmentId) =>
+    sql`
+      UPDATE forge_assignments SET launch_cancelled = 1
+      WHERE project_id = ${projectId} AND assignment_id = ${assignmentId} AND launch_status = 'queued'
+    `.pipe(Effect.asVoid, Effect.mapError(persistenceError));
+
+  const assign = (input: ForgeAssignInput, workflowContext: string | null = null) =>
     sql
       .withTransaction(
         Effect.gen(function* () {
+          const request =
+            workflowContext === null
+              ? sql`request_id = ${input.requestId}`
+              : sql`workflow_request_id = ${input.requestId}`;
           const previous = yield* sql`
-          SELECT ${columns} FROM forge_assignments
-          WHERE project_id = ${input.projectId} AND request_id = ${input.requestId}
-        `.pipe(Effect.flatMap(decodeRows), Effect.mapError(persistenceError));
+          SELECT ${columns}, workflow_context AS "workflowContext" FROM forge_assignments
+          WHERE project_id = ${input.projectId} AND ${request}
+        `.pipe(Effect.flatMap(decodeInternalRows), Effect.mapError(persistenceError));
           const existing = previous[0];
           if (existing) {
             if (
               existing.member.id !== input.memberId ||
               existing.member.revision !== input.expectedMemberRevision ||
               existing.brief !== input.brief ||
+              existing.workflowContext !== workflowContext ||
               existing.retryOf !== (input.retryOf ?? null)
             ) {
               return yield* new ForgeTeamError({ code: "request_conflict" });
@@ -117,11 +162,12 @@ export const make = Effect.gen(function* () {
           yield* sql`
           INSERT INTO forge_assignments (
             assignment_id, project_id, thread_id, request_id, member_snapshot_json,
-            brief, retry_of, created_at, runtime_mode, launch_status
+            brief, retry_of, created_at, runtime_mode, launch_status, workflow_context, workflow_request_id
           ) VALUES (
             ${assignment.assignmentId}, ${input.projectId}, ${assignment.threadId},
-            ${input.requestId}, ${encoded}, ${assignment.brief}, ${assignment.retryOf},
-            ${assignment.createdAt}, ${assignment.runtimeMode}, 'queued'
+            ${workflowContext === null ? input.requestId : id}, ${encoded}, ${assignment.brief}, ${assignment.retryOf},
+            ${assignment.createdAt}, ${assignment.runtimeMode}, 'queued', ${workflowContext},
+            ${workflowContext === null ? null : input.requestId}
           )
         `.pipe(Effect.mapError(persistenceError));
           return receipt(assignment);
@@ -135,11 +181,11 @@ export const make = Effect.gen(function* () {
     const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
     const cursor = yield* Ref.get(launchCursor);
     const pending = yield* sql`
-      SELECT ${columns} FROM forge_assignments
-      WHERE launch_status = 'queued'
+      SELECT ${columns}, workflow_context AS "workflowContext" FROM forge_assignments
+      WHERE launch_status = 'queued' AND launch_cancelled = 0
         ${cursor === null ? sql`` : sql`AND (created_at, assignment_id) > (${cursor.createdAt}, ${cursor.assignmentId})`}
       ORDER BY created_at, assignment_id LIMIT ${launchBatchSize}
-    `.pipe(Effect.flatMap(decodeRows), Effect.mapError(persistenceError));
+    `.pipe(Effect.flatMap(decodeInternalRows), Effect.mapError(persistenceError));
     // An assignment waiting on a retry cannot keep later work out of the next scan.
     const last = pending.length === launchBatchSize ? pending.at(-1) : undefined;
     yield* Ref.set(
@@ -149,14 +195,17 @@ export const make = Effect.gen(function* () {
 
     yield* Effect.forEach(
       pending,
-      (assignment) => {
-        const { member, brief } = assignment;
+      Effect.fnUntraced(function* (assignment) {
+        const { member, brief, workflowContext } = assignment;
+        if ((yield* launchStatus(member.projectId, assignment.assignmentId)) !== "queued") return;
+
         const message = [
           `Role: ${member.roleLabel}`,
           ...(member.instructions ? [member.instructions] : []),
           `Task:\n${brief}`,
+          ...(workflowContext === null ? [] : [workflowContext]),
         ].join("\n\n");
-        return threadLaunch
+        yield* threadLaunch
           .launch({
             commandId: CommandId.make(`forge:${assignment.assignmentId}`),
             threadId: assignment.threadId,
@@ -192,14 +241,15 @@ export const make = Effect.gen(function* () {
                 ? Effect.void
                 : sql`
                     UPDATE forge_assignments SET launch_status = ${status}
-                    WHERE assignment_id = ${assignment.assignmentId} AND launch_status = 'queued'
+                    WHERE project_id = ${member.projectId} AND assignment_id = ${assignment.assignmentId}
+                      AND launch_status = 'queued' AND launch_cancelled = 0
                   `.pipe(Effect.mapError(persistenceError)),
             ),
           );
-      },
+      }),
       { discard: true },
     );
   });
 
-  return { assign, list, launchPending };
+  return { assign, list, launchStatus, cancelPending, launchPending };
 });

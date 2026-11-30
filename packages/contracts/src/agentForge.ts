@@ -82,6 +82,7 @@ export const ForgeAssignment = Schema.Struct({
   createdAt: IsoDateTime,
   runtimeMode: RuntimeMode,
   launchStatus: Schema.Literals(["queued", "launched", "failed"]),
+  cancelled: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ForgeAssignment = typeof ForgeAssignment.Type;
 
@@ -180,11 +181,94 @@ export const ForgeWorkflowPreview = Schema.Struct({
 });
 export type ForgeWorkflowPreview = typeof ForgeWorkflowPreview.Type;
 
+export const ForgeWorkflowRunId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
+  Schema.brand("ForgeWorkflowRunId"),
+);
+export type ForgeWorkflowRunId = typeof ForgeWorkflowRunId.Type;
+
+const ForgeWorkflowRecipient = Schema.Struct({
+  memberId: ForgeMemberId,
+  expectedMemberRevision: PositiveInt,
+});
+export type ForgeWorkflowRecipient = typeof ForgeWorkflowRecipient.Type;
+
+export const ForgeStartWorkflowInput = Schema.Struct({
+  ...ForgePreviewWorkflowInput.fields,
+  requestId: ForgeAssignInput.fields.requestId,
+  brief: ForgeAssignInput.fields.brief,
+  expectedRecipients: Schema.Array(ForgeWorkflowRecipient).check(Schema.isMinLength(1)),
+});
+export type ForgeStartWorkflowInput = typeof ForgeStartWorkflowInput.Type;
+
+const forgeAdvanceWorkflowFields = {
+  projectId: ProjectId,
+  runId: ForgeWorkflowRunId,
+  expectedRevision: PositiveInt,
+  requestId: ForgeAssignInput.fields.requestId,
+};
+
+export const ForgeAdvanceWorkflowInput = Schema.Union([
+  Schema.Struct({
+    ...forgeAdvanceWorkflowFields,
+    action: Schema.Literals(["approve", "retry"]),
+    replacement: Schema.optionalKey(ForgeWorkflowRecipient),
+  }),
+  Schema.Struct({
+    ...forgeAdvanceWorkflowFields,
+    action: Schema.Literal("stop"),
+    replacement: Schema.optionalKey(Schema.Never),
+  }),
+]);
+export type ForgeAdvanceWorkflowInput = typeof ForgeAdvanceWorkflowInput.Type;
+
+export const ForgeWorkflowAttempt = Schema.Struct({
+  stepId: ForgeWorkflowStepId,
+  attempt: PositiveInt,
+  member: ForgeMember,
+  assignmentId: Schema.NullOr(ForgeAssignmentId),
+  threadId: Schema.NullOr(ThreadId),
+  status: Schema.Literals(["running", "succeeded", "failed", "blocked", "stopped"]),
+  resultSummary: Schema.NullOr(Schema.String),
+  error: Schema.NullOr(Schema.String),
+});
+export type ForgeWorkflowAttempt = typeof ForgeWorkflowAttempt.Type;
+
+export const ForgeWorkflowRun = Schema.Struct({
+  id: ForgeWorkflowRunId,
+  projectId: ProjectId,
+  workflowSnapshot: ForgeWorkflowPreview,
+  requestId: ForgeStartWorkflowInput.fields.requestId,
+  brief: ForgeAssignInput.fields.brief,
+  status: Schema.Literals([
+    "running",
+    "awaiting_approval",
+    "blocked",
+    "failed",
+    "completed",
+    "stopped",
+  ]),
+  currentStepId: ForgeWorkflowStepId,
+  revision: PositiveInt,
+  attempts: Schema.Array(ForgeWorkflowAttempt),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type ForgeWorkflowRun = typeof ForgeWorkflowRun.Type;
+
 export class ForgeWorkflowError extends Schema.TaggedError<ForgeWorkflowError>()(
   "ForgeWorkflowError",
   {
-    code: Schema.Literals(["workflow_not_found", "workflow_revision_conflict", "duplicate_step"]),
+    code: Schema.Literals([
+      "workflow_not_found",
+      "workflow_revision_conflict",
+      "workflow_recipients_changed",
+      "duplicate_step",
+      "run_not_found",
+      "run_revision_conflict",
+      "invalid_run_action",
+    ]),
     currentWorkflow: Schema.optionalKey(ForgeWorkflow),
+    currentRun: Schema.optionalKey(ForgeWorkflowRun),
   },
 ) {}
 
@@ -195,6 +279,7 @@ export const ForgeProject = Schema.Struct({
   handoffs: Schema.Array(ForgeHandoff).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   cursor: Schema.optionalKey(NonNegativeInt),
   workflows: Schema.Array(ForgeWorkflow).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  workflowRuns: Schema.Array(ForgeWorkflowRun).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 
 const ForgeCreateMemberInput = Schema.Struct({

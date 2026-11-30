@@ -202,7 +202,14 @@ export const make = Effect.gen(function* () {
     return yield* persistenceError();
   });
 
-  return { readProject, upsertMember, archiveMember, resolveMember, resolveDelegationMember };
+  return {
+    requireProject: projectFor,
+    readProject,
+    upsertMember,
+    archiveMember,
+    resolveMember,
+    resolveDelegationMember,
+  };
 });
 
 export class ForgeTeam extends Context.Service<ForgeTeam, Effect.Success<typeof make>>()(

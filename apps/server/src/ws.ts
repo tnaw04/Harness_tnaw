@@ -130,6 +130,7 @@ import * as ForgeTeam from "./orchestration-v2/forge/ForgeTeamService.ts";
 import * as ForgeAssignments from "./orchestration-v2/forge/ForgeAssignmentService.ts";
 import * as ForgeProjection from "./orchestration-v2/forge/ForgeProjectProjection.ts";
 import * as ForgeWorkflows from "./orchestration-v2/forge/ForgeWorkflowService.ts";
+import * as ForgeWorkflowRuns from "./orchestration-v2/forge/ForgeWorkflowRunService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1493,6 +1494,7 @@ export const layerWsRpc = (
       const forgeAssignments = yield* ForgeAssignments.make;
       const forgeProjection = yield* ForgeProjection.make;
       const forgeWorkflows = yield* ForgeWorkflows.make;
+      const forgeWorkflowRuns = yield* ForgeWorkflowRuns.make;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2353,7 +2355,8 @@ export const layerWsRpc = (
           const assignments = yield* forgeAssignments.list(input.projectId);
           const activity = yield* forgeProjection.read(input.projectId);
           const workflows = yield* forgeWorkflows.list(input.projectId);
-          return { ...team, assignments, ...activity, workflows };
+          const workflowRuns = yield* forgeWorkflowRuns.list(input.projectId);
+          return { ...team, assignments, ...activity, workflows, workflowRuns };
         }),
         [WS_METHODS.forgeWatchProject]: (input) =>
           Stream.unwrap(forgeTeam.readProject(input).pipe(Effect.as(forgeProjection.watch(input)))),
@@ -2361,6 +2364,26 @@ export const layerWsRpc = (
         [WS_METHODS.forgeArchiveMember]: (input) => forgeTeam.archiveMember(input),
         [WS_METHODS.forgeSaveWorkflow]: (input) => forgeWorkflows.save(input),
         [WS_METHODS.forgePreviewWorkflow]: (input) => forgeWorkflows.preview(input),
+        [WS_METHODS.forgeStartWorkflow]: (input) =>
+          startup
+            .enqueueCommand(forgeWorkflowRuns.start(input))
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ForgeTeamError" || error._tag === "ForgeWorkflowError"
+                  ? error
+                  : new ForgeTeamError({ code: "persistence" }),
+              ),
+            ),
+        [WS_METHODS.forgeAdvanceWorkflow]: (input) =>
+          startup
+            .enqueueCommand(forgeWorkflowRuns.advance(input))
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ForgeTeamError" || error._tag === "ForgeWorkflowError"
+                  ? error
+                  : new ForgeTeamError({ code: "persistence" }),
+              ),
+            ),
         [WS_METHODS.forgeAssign]: (input) =>
           startup
             .enqueueCommand(forgeAssignments.assign(input))
