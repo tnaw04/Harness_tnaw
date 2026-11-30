@@ -6,6 +6,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2RunStatus,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2TurnItem,
   type OrchestrationV2UserInputQuestion,
   type ProviderApprovalDecision,
   type ProviderUserInputAnswers,
@@ -13,6 +14,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Console from "effect/Console";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -65,10 +67,34 @@ export function pickQuestionAnswer(value: string, question: OrchestrationV2UserI
 }
 
 type Prompt = (hint: string) => Effect.Effect<string | null>;
+type RequestItem = Extract<
+  OrchestrationV2TurnItem,
+  { type: "approval_request" | "user_input_request" }
+>;
 
-function currentRequest(projection: OrchestrationV2ThreadProjection) {
-  return projection.turnItems.find(
-    (item) =>
+export function createHarnessInput(editor: NodeReadline.Interface) {
+  const closed = Deferred.makeUnsafe<void>();
+  editor.once("close", () => {
+    Deferred.doneUnsafe(closed, Effect.void);
+  });
+  editor.on("SIGINT", () => editor.close());
+  const ask: Prompt = (hint) =>
+    Effect.callback<string | null>((resume) => {
+      if (Deferred.isDoneUnsafe(closed)) {
+        resume(Effect.succeed(null));
+        return;
+      }
+      // Readline is already consuming stdin. Ignore lines submitted while no question was active,
+      // and clear a partial line before displaying a new question.
+      if (editor.line) editor.write(null, { ctrl: true, name: "u" });
+      editor.question(hint, (answer) => resume(Effect.succeed(answer)));
+    }).pipe(Effect.raceFirst(Deferred.await(closed).pipe(Effect.as(null))));
+  return { ask, closed: Deferred.await(closed) };
+}
+
+function pendingRequests(projection: OrchestrationV2ThreadProjection) {
+  return projection.turnItems.filter(
+    (item): item is RequestItem =>
       (item.type === "approval_request" || item.type === "user_input_request") &&
       projection.runtimeRequests.some(
         (request) => request.id === item.requestId && request.status === "pending",
@@ -79,14 +105,11 @@ function currentRequest(projection: OrchestrationV2ThreadProjection) {
 const answerRequest = Effect.fn("cli.harness.answerRequest")(function* (
   rpc: HarnessRpc,
   projection: OrchestrationV2ThreadProjection,
+  item: RequestItem,
   threadId: ThreadId,
   ask: Prompt,
   language: HarnessLanguage,
 ) {
-  const item = currentRequest(projection);
-  if (!item || (item.type !== "approval_request" && item.type !== "user_input_request")) {
-    return false;
-  }
   const request = projection.runtimeRequests.find((entry) => entry.id === item.requestId);
   if (request?.responseCapability.type === "not_resumable") return false;
   const random = yield* SecureRandom.SecureRandom;
@@ -166,24 +189,21 @@ export const watchHarnessRun = Effect.fn("cli.harness.watchRun")(function* (
     const prior = printed.get(message.id) ?? "";
     const delta = assistantOutputDelta(prior, message.text);
     if (delta === "") return;
+    if (prior === "" && printed.size > 0) yield* write("\n");
     printed.set(message.id, message.text);
     yield* write(delta);
   });
 
   const handleRequest = Effect.fnUntraced(function* (projection: OrchestrationV2ThreadProjection) {
-    const item = currentRequest(projection);
-    if (
-      !item ||
-      (item.type !== "approval_request" && item.type !== "user_input_request") ||
-      answered.has(item.requestId)
-    ) {
-      return;
-    }
-    if (printed.size > 0) yield* write("\n");
-    if (ask && (yield* answerRequest(rpc, projection, threadId, ask, language))) {
-      answered.add(item.requestId);
-    } else {
-      outcome = "needs-input";
+    for (const item of pendingRequests(projection)) {
+      if (answered.has(item.requestId)) continue;
+      if (printed.size > 0) yield* write("\n");
+      if (ask && (yield* answerRequest(rpc, projection, item, threadId, ask, language))) {
+        answered.add(item.requestId);
+      } else {
+        outcome = "needs-input";
+        return;
+      }
     }
   });
 
@@ -214,6 +234,17 @@ export const watchHarnessRun = Effect.fn("cli.harness.watchRun")(function* (
                 );
               }
               break;
+            case "turn-item.updated":
+              if (
+                (event.payload.type === "approval_request" ||
+                  event.payload.type === "user_input_request") &&
+                !answered.has(event.payload.requestId)
+              ) {
+                yield* handleRequest(
+                  yield* rpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({ threadId }),
+                );
+              }
+              break;
           }
         }
         return outcome === undefined;
@@ -222,6 +253,7 @@ export const watchHarnessRun = Effect.fn("cli.harness.watchRun")(function* (
   if (outcome === "completed") {
     const projection = yield* rpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({ threadId });
     for (const message of projection.messages) yield* print(message);
+    if (ask) yield* handleRequest(projection);
   }
   if (printed.size > 0) yield* write("\n");
   if (outcome === "needs-input") return yield* new ThreadNeedsInputError({ threadId });
@@ -264,15 +296,7 @@ export const runHarnessChat = Effect.fn("cli.harness.chat")(function* <E, R>(
     ),
     (line) => Effect.sync(() => line.close()),
   );
-  const lines = editor[Symbol.asyncIterator]();
-  const ask: Prompt = Effect.fnUntraced(function* (hint) {
-    yield* Effect.sync(() => {
-      editor.setPrompt(hint);
-      editor.prompt();
-    });
-    const next = yield* Effect.promise(() => lines.next());
-    return next.done ? null : next.value;
-  });
+  const { ask, closed } = createHarnessInput(editor);
   let current = input.resume;
 
   const follow = (threadId: ThreadId, runId: RunId) =>
@@ -292,34 +316,48 @@ export const runHarnessChat = Effect.fn("cli.harness.chat")(function* <E, R>(
   const followCurrent = Effect.fnUntraced(function* (threadId: ThreadId) {
     const projection = yield* rpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({ threadId });
     const active = projection.runs.findLast((run) => !terminalStatuses.has(run.status));
-    if (active) yield* follow(threadId, active.id);
+    if (active) return yield* follow(threadId, active.id);
+    const pending = pendingRequests(projection);
+    for (const item of pending) {
+      if (!(yield* answerRequest(rpc, projection, item, threadId, ask, language))) return;
+    }
+    if (pending.length > 0) {
+      const updated = yield* rpc[ORCHESTRATION_V2_WS_METHODS.getThreadProjection]({ threadId });
+      const resumed = updated.runs.findLast((run) => !terminalStatuses.has(run.status));
+      if (resumed) yield* follow(threadId, resumed.id);
+    }
   });
 
-  yield* Console.error(
-    cliText(
-      language,
-      "Harness · /watch để theo dõi phiên, /exit để thoát.",
-      "Harness · /watch to follow the thread, /exit to leave.",
-    ),
-  );
-  if (current) {
+  const interactive = Effect.gen(function* () {
     yield* Console.error(
-      cliText(language, `Tiếp tục phiên ${current}`, `Resuming thread ${current}`),
+      cliText(
+        language,
+        "Harness · /watch để theo dõi phiên, /exit để thoát.",
+        "Harness · /watch to follow the thread, /exit to leave.",
+      ),
     );
-    yield* followCurrent(current);
-  }
-  while (true) {
-    const text = (yield* ask("harness > "))?.trim();
-    if (text === undefined || text === "/exit") return;
-    if (text === "") continue;
-    if (text === "/watch") {
-      if (current) yield* followCurrent(current);
-      continue;
+    if (current) {
+      yield* Console.error(
+        cliText(language, `Tiếp tục phiên ${current}`, `Resuming thread ${current}`),
+      );
+      yield* followCurrent(current);
     }
-    const sent = yield* input.send(text, current);
-    if (!current)
-      yield* Console.error(cliText(language, `Phiên ${sent.threadId}`, `Thread ${sent.threadId}`));
-    current = sent.threadId;
-    if (sent.runId) yield* follow(sent.threadId, sent.runId);
-  }
+    while (true) {
+      const text = (yield* ask("harness > "))?.trim();
+      if (text === undefined || text === "/exit") return;
+      if (text === "") continue;
+      if (text === "/watch") {
+        if (current) yield* followCurrent(current);
+        continue;
+      }
+      const sent = yield* input.send(text, current);
+      if (!current)
+        yield* Console.error(
+          cliText(language, `Phiên ${sent.threadId}`, `Thread ${sent.threadId}`),
+        );
+      current = sent.threadId;
+      if (sent.runId) yield* follow(sent.threadId, sent.runId);
+    }
+  });
+  yield* Effect.raceFirst(interactive, closed);
 }, Effect.scoped);

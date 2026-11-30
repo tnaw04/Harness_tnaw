@@ -94,7 +94,6 @@ it.effect("Harness prints a receipt in JSON and picks a model from the chosen pr
             },
           });
         case "t3_thread_launch":
-          assert.deepStrictEqual(args.modelSelection, { instanceId: "codex", model: "qa-model" });
           assert.strictEqual(args.message, "Kiểm tra dự án");
           return Effect.succeed({ structuredContent: { threadId, projectId, runId: null } });
         default:
@@ -120,6 +119,10 @@ it.effect("Harness prints a receipt in JSON and picks a model from the chosen pr
         ...extra,
       ]);
     yield* run("codex");
+    assert.deepStrictEqual(call.mock.calls.at(-1)?.[1].modelSelection, {
+      instanceId: "codex",
+      model: "qa-model",
+    });
     assert.strictEqual(
       (yield* TestConsole.logLines).at(-1),
       JSON.stringify({ threadId, projectId, runId: null }),
@@ -133,8 +136,13 @@ it.effect("Harness prints a receipt in JSON and picks a model from the chosen pr
       "orchestrator_capabilities",
       { search: "qa-model" },
     ]);
+    yield* run("codex", ["--model", "workspace-only"]);
+    assert.deepStrictEqual(call.mock.calls.at(-1)?.[1].modelSelection, {
+      instanceId: "codex",
+      model: "workspace-only",
+    });
     yield* run("agy").pipe(Effect.flip);
-    assert.strictEqual(call.mock.calls.filter(([tool]) => tool === "t3_thread_launch").length, 2);
+    assert.strictEqual(call.mock.calls.filter(([tool]) => tool === "t3_thread_launch").length, 3);
   }).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),

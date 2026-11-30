@@ -10,6 +10,7 @@ import * as NetService from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
@@ -51,6 +52,8 @@ const resolveHarnessModel = Effect.fn("cli.harness.model")(function* (
     Capabilities,
   );
   const exact = providers.find(({ providerInstanceId }) => providerInstanceId === provider);
+  // The launch service validates an explicit model against this project's workspace snapshot.
+  if (exact && model !== undefined) return { instanceId: exact.providerInstanceId, model };
   const driver =
     provider === "agy" ? "antigravity" : provider === "claude" ? "claudeAgent" : provider;
   const candidates = exact
@@ -160,13 +163,15 @@ export const harnessCli = Command.make("harness", {
       }
       if (
         Option.isSome(flags.resume) &&
-        (Option.isSome(flags.provider) || Option.isSome(flags.model))
+        (Option.isSome(flags.provider) ||
+          Option.isSome(flags.model) ||
+          Option.isSome(flags.project))
       ) {
         return yield* new ThreadUsageError({
           detail: cliText(
             flags.lang,
-            "Phiên đã có nhà cung cấp và model.",
-            "A resumed thread already has a provider and model.",
+            "Phiên đã có dự án, nhà cung cấp và model. Bỏ --project, --provider và --model khi dùng --resume.",
+            "A resumed thread already has a project, provider and model. Omit --project, --provider and --model with --resume.",
           ),
         });
       }
@@ -227,6 +232,7 @@ export function runHarnessCli(args: ReadonlyArray<string>) {
   Command.runWith(harnessCli, { version: packageJson.version })(args).pipe(
     Effect.scoped,
     Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer)),
-    NodeRuntime.runMain,
+    Effect.provideService(Logger.LogToStderr, true),
+    NodeRuntime.runMain({ disableErrorReporting: true }),
   );
 }
