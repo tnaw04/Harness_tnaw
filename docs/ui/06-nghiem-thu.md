@@ -40,4 +40,5 @@ Kiểm tra trên dự án Git thử và thư mục dữ liệu riêng ngày 01-1
 - **Luồng.** Chạy hai bot Codex (`gpt-6.2-sol`) với bước đầu chờ duyệt. App chọn mẫu vừa lưu, hiển thị đúng người nhận từng bước, giữ bước chờ duyệt sau tải lại và chỉ chạy bước hai sau khi duyệt. Cả hai kết quả hiển thị trong lượt chạy.
 - **Khởi động và nâng cấp.** App mở Lò Rèn mặc định, ghi nhớ lựa chọn **Phiên** và mở lại Lò Rèn từ thanh bên. Bản sao SQLite từ bản trước được nâng lược đồ và vẫn mở được câu trả lời trong phiên con đã lưu.
 - **Ngôn ngữ.** Chuyển Tiếng Việt → English → Tiếng Việt từ cài đặt và mở lại câu trả lời đã lưu. Cần thêm ca đổi ngôn ngữ khi agent đang chạy.
+- **Cảnh và cửa sổ hẹp.** Cảnh 12 bot trên Xvfb ghi nhận khoảng 60 callback `requestAnimationFrame` mỗi giây trong 60 giây khi phòng ở trạng thái nghỉ. Ở 800×600 và zoom 125%, dùng bàn phím để bật giảm chuyển động, mở đủ 12 hàng, mở form giao việc và đóng bằng Escape. Cần đo thêm khi dồn sự kiện và chuyển dự án.
 - **AGY.** `agy` 1.5.20 liệt kê được model khi chạy trực tiếp. Hồ sơ Harness thử riêng chưa có model để giao việc. Cần đăng nhập Antigravity trong Harness và chạy lại ca có AGY cùng chuỗi ba provider.
