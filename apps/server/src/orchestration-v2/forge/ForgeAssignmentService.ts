@@ -52,7 +52,8 @@ export const make = Effect.gen(function* () {
     null,
   );
   const columns = sql`
-    assignment_id AS "assignmentId", thread_id AS "threadId", member_snapshot_json AS member,
+    assignment_id AS "assignmentId", thread_id AS "threadId", request_id AS "requestId",
+    member_snapshot_json AS member,
     brief, retry_of AS "retryOf", created_at AS "createdAt", runtime_mode AS "runtimeMode",
     launch_status AS "launchStatus"
   `;

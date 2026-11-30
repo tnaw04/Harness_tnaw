@@ -17,15 +17,18 @@ import {
   type ProviderInstanceId,
 } from "@t3tools/contracts";
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { T, useGT } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { openCommandPalette } from "../commandPaletteBus";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useProviderWorkspaceSnapshotRefresh } from "../components/chat/useProviderWorkspaceSnapshotRefresh";
-import { ForgeAssignDialog } from "../components/forge/ForgeAssignDialog";
+import {
+  ForgeAssignDialog,
+  type ForgeAssignRecipient,
+} from "../components/forge/ForgeAssignDialog";
 import { ForgePage } from "../components/forge/ForgePage";
 import { ForgeTeamDialog } from "../components/forge/ForgeTeamDialog";
 import {
@@ -34,7 +37,10 @@ import {
   type ForgeMemberSessionItem,
   type ForgeSceneMember,
 } from "../components/forge/forgeSceneState";
-import { toForgeAssignmentSession } from "../components/forge/forgeAssignmentView";
+import {
+  toForgeAssignmentSession,
+  toForgeHandoffSession,
+} from "../components/forge/forgeAssignmentView";
 import { Button } from "../components/ui/button";
 import { SidebarInset } from "../components/ui/sidebar";
 import { toastManager } from "../components/ui/toast";
@@ -51,7 +57,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import {
   useAllEnvironmentShellsBootstrapped,
   useProjects,
-  useVisibleThreadShells,
+  useThreadShells,
 } from "../state/entities";
 import { useEnvironments, useEnvironmentProviders } from "../state/environments";
 import { useEnvironmentQuery } from "../state/query";
@@ -64,6 +70,9 @@ const forgeTeam = createForgeTeamAtoms(connectionAtomRuntime);
 const noTeamPermission = Atom.make(false).pipe(Atom.withLabel("forge:no-project-permission"));
 const noTeamMembers = Atom.make<readonly ForgeMember[]>([]).pipe(
   Atom.withLabel("forge:no-project-members"),
+);
+const noActivity = Atom.make(AsyncResult.initial()).pipe(
+  Atom.withLabel("forge:no-project-activity"),
 );
 
 function ForgeWorkspaceModelProbe({
@@ -84,15 +93,20 @@ function ForgeRouteView() {
   const { project: projectKey } = Route.useSearch();
   const navigate = Route.useNavigate();
   const projects = useProjects();
-  const threads = useVisibleThreadShells();
+  const threads = useThreadShells();
   const bootstrapped = useAllEnvironmentShellsBootstrapped();
   const [editingProject, setEditingProject] = useState<string | null>(null);
+  const draftOrder = useRef(0);
   const [taskDraft, setTaskDraft] = useState<{
     projectKey: string;
-    member: ForgeMember;
-    providerLabel: string;
-    modelLabel: string;
+    memberId: string;
+    order: number;
     previous?: ForgeMemberSessionItem;
+  } | null>(null);
+  const [lastAccepted, setLastAccepted] = useState<{
+    projectKey: string;
+    assignmentId: ForgeAssignmentId;
+    order: number;
   } | null>(null);
   const [rememberedProject, rememberProject] = useLocalStorage(
     LAST_USED_PROJECT_STORAGE_KEY,
@@ -138,6 +152,24 @@ function ForgeRouteView() {
         })
       : null,
   );
+  const activity = useAtomValue(
+    project && environment
+      ? forgeTeam.watchProject({
+          environmentId: project.environmentId,
+          input: { projectId: project.id },
+        })
+      : noActivity,
+  );
+  const acceptedAssignment =
+    lastAccepted !== null && lastAccepted.projectKey === selected?.key
+      ? query.data?.assignments.find(
+          (assignment) => assignment.assignmentId === lastAccepted.assignmentId,
+        )
+      : undefined;
+  const handoffs =
+    activity._tag === "Success"
+      ? activity.value
+      : (query.data?.handoffs ?? []).map((handoff) => ({ ...handoff, sequence: 0, live: false }));
   const canEdit = useAtomValue(
     project ? forgeTeam.upsertMember.permissionAtom(project.environmentId) : noTeamPermission,
   );
@@ -164,6 +196,11 @@ function ForgeRouteView() {
       .map((thread) => [thread.id, thread]),
   );
   const sessionsByMember = new Map<string, ForgeMemberSessionItem[]>();
+  const addSession = (memberId: string, session: ForgeMemberSessionItem) => {
+    const sessions = sessionsByMember.get(memberId);
+    if (sessions) sessions.push(session);
+    else sessionsByMember.set(memberId, [session]);
+  };
   const launchFailure = gt("Could not start the assigned session.");
   for (const assignment of query.data?.assignments ?? []) {
     const session = toForgeAssignmentSession(
@@ -171,9 +208,15 @@ function ForgeRouteView() {
       threadsById.get(assignment.threadId),
       launchFailure,
     );
-    const sessions = sessionsByMember.get(assignment.member.id);
-    if (sessions) sessions.push(session);
-    else sessionsByMember.set(assignment.member.id, [session]);
+    addSession(assignment.member.id, session);
+  }
+  for (const handoff of handoffs) {
+    if (handoff.targetMemberId !== null) {
+      addSession(
+        handoff.targetMemberId,
+        toForgeHandoffSession(handoff, threadsById.get(handoff.targetThreadId)),
+      );
+    }
   }
   const workspaceInstances = new Set(
     members
@@ -183,31 +226,44 @@ function ForgeRouteView() {
         availableProviders.some((provider) => provider.instanceId === instanceId),
       ),
   );
-  const sceneMembers = members.map<ForgeSceneMember>((member) => {
+  const sceneMembers: ForgeSceneMember[] = [];
+  const recipients: ForgeAssignRecipient[] = [];
+  for (const member of members) {
     const { instanceId, model } = member.modelSelection;
     const provider = providers.find((entry) => entry.instanceId === instanceId);
     const available = availableProviders.find((entry) => entry.instanceId === instanceId);
     const modelEntry = provider?.models.find((entry) => entry.slug === model);
     const configured = available !== undefined && modelEntry !== undefined;
-    const sessions = sessionsByMember.get(member.id) ?? [];
+    const sessions =
+      sessionsByMember
+        .get(member.id)
+        ?.sort(
+          (left, right) =>
+            right.updatedAt.localeCompare(left.updatedAt) || left.id.localeCompare(right.id),
+        ) ?? [];
     const configError = configured ? null : gt("The selected provider or model is unavailable.");
-    return {
+    const providerLabel =
+      provider?.displayName ??
+      (provider ? formatProviderDriverKindLabel(provider.driver) : instanceId);
+    const modelLabel = modelEntry?.name ?? model;
+    if (member.archivedAt === null && configured) {
+      recipients.push({ member, providerLabel, modelLabel });
+    }
+    sceneMembers.push({
       id: member.id,
       name: member.name,
       roleLabel: member.roleLabel,
       instructions: member.instructions,
       spriteId: member.spriteId,
-      providerLabel:
-        provider?.displayName ??
-        (provider ? formatProviderDriverKindLabel(provider.driver) : instanceId),
-      modelLabel: modelEntry?.name ?? model,
+      providerLabel,
+      modelLabel,
       status: resolveAggregatedMemberStatus(sessions, configError),
       archivedAt: member.archivedAt,
       sessions,
       activeSessionCount: sessions.filter((session) => isForgeSessionActive(session.status)).length,
       configError,
-    };
-  });
+    });
+  }
   const area = workspaceAreaProps("home", 1, gt("The Forge"));
 
   function openProviderSettings(instanceId?: ProviderInstanceId) {
@@ -220,13 +276,11 @@ function ForgeRouteView() {
   }
 
   function openTaskDraft(member: ForgeSceneMember, previous?: ForgeMemberSessionItem) {
-    const configured = members.find((entry) => entry.id === member.id && entry.archivedAt === null);
-    if (!selected || !configured) return;
+    if (!selected) return;
     setTaskDraft({
       projectKey: selected.key,
-      member: configured,
-      providerLabel: member.providerLabel,
-      modelLabel: member.modelLabel,
+      memberId: member.id,
+      order: ++draftOrder.current,
       ...(previous === undefined ? {} : { previous }),
     });
   }
@@ -269,7 +323,15 @@ function ForgeRouteView() {
           )
         }
         members={sceneMembers}
-        handoffs={[]}
+        handoffs={handoffs}
+        {...(acceptedAssignment
+          ? {
+              focusSession: {
+                memberId: acceptedAssignment.member.id,
+                sessionId: acceptedAssignment.assignmentId,
+              },
+            }
+          : {})}
         initialReducedMotion={window.matchMedia("(prefers-reduced-motion: reduce)").matches}
         syncState={
           !bootstrapped || (connected && query.isPending)
@@ -297,7 +359,7 @@ function ForgeRouteView() {
         {...(canAssign
           ? {
               onAssignMember: (member: ForgeSceneMember) => openTaskDraft(member),
-              onRetrySession: openTaskDraft,
+              ...(recipients.length > 0 ? { onRetrySession: openTaskDraft } : {}),
               onStopSession: (_member: ForgeSceneMember, session: ForgeMemberSessionItem) => {
                 if (!project) return;
                 void interruptTurn({
@@ -327,10 +389,16 @@ function ForgeRouteView() {
       />
       {selected && project && taskDraft?.projectKey === selected.key ? (
         <ForgeAssignDialog
-          member={taskDraft.member}
-          providerLabel={taskDraft.providerLabel}
-          modelLabel={taskDraft.modelLabel}
+          key={taskDraft.order}
+          recipients={
+            taskDraft.previous
+              ? recipients
+              : recipients.filter(({ member }) => member.id === taskDraft.memberId)
+          }
+          initialMemberId={taskDraft.memberId}
           workspaceRoot={project.workspaceRoot}
+          assignments={query.data?.assignments ?? []}
+          onReconcile={query.refresh}
           enabled={connected && canAssign && query.isSuccess}
           {...(taskDraft.previous
             ? {
@@ -338,15 +406,31 @@ function ForgeRouteView() {
                 retryOf: ForgeAssignmentId.make(taskDraft.previous.id),
               }
             : {})}
-          onClose={() => setTaskDraft(null)}
+          onClose={() => setTaskDraft((current) => (current === taskDraft ? null : current))}
           onAssign={async (input) => {
-            const result = await assign({ environmentId: project.environmentId, input });
-            if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+            const result = await assign(
+              { environmentId: project.environmentId, input },
+              { signal: AbortSignal.timeout(15_000) },
+            );
+            if (result._tag === "Failure") {
+              query.refresh();
+              throw squashAtomCommandFailure(result);
+            }
             return result.value;
           }}
-          onAccepted={() => {
-            setTaskDraft(null);
+          onAccepted={(receipt) => {
+            setTaskDraft((current) => (current === taskDraft ? null : current));
+            setLastAccepted((current) =>
+              current !== null && current.order > taskDraft.order
+                ? current
+                : {
+                    projectKey: taskDraft.projectKey,
+                    assignmentId: receipt.assignmentId,
+                    order: taskDraft.order,
+                  },
+            );
             toastManager.add({ type: "success", title: gt("Task added to the queue.") });
+            query.refresh();
           }}
         />
       ) : null}

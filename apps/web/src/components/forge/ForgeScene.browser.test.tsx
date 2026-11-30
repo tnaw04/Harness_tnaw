@@ -227,4 +227,62 @@ describe("ForgeScene and ForgePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetrySession).toHaveBeenCalledWith(expect.objectContaining({ id: member.id }), failed);
   });
+
+  it("opens and stops sessions from an archived bot in the team list", async () => {
+    await page.viewport(1280, 800);
+    const [member, active] = createForgeDemoFixtures().members;
+    const current = member!.sessions[0]!;
+    const past = {
+      ...current,
+      id: "past-assignment",
+      threadId: "past-thread",
+      title: "Previous review",
+      status: "completed" as const,
+    };
+    const archived = {
+      ...member!,
+      archivedAt: "2026-11-30T10:00:00Z",
+      sessions: [current, past],
+    };
+    const onOpenThread = vi.fn();
+    const onStopSession = vi.fn();
+    await using screen = await render(
+      <ForgePage
+        projectName="Test"
+        members={[active!, archived]}
+        handoffs={[]}
+        onAssignMember={() => undefined}
+        onOpenThread={onOpenThread}
+        onStopSession={onStopSession}
+      />,
+      { router: "/forge" },
+    );
+    const archivedBot = screen.getByRole("button", { name: /^Codex sắt/u });
+    await expect.element(archivedBot).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Team list" }).first());
+    await userEvent.click(archivedBot);
+    await expect
+      .element(screen.getByRole("button", { name: "Assign task" }))
+      .not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStopSession).toHaveBeenCalledWith(archived, current);
+    await userEvent.click(screen.getByRole("button", { name: past.title }));
+    await userEvent.click(screen.getByRole("button", { name: "Open session" }));
+    expect(onOpenThread).toHaveBeenCalledWith(past.threadId, "chat");
+  });
+
+  it("focuses the accepted session under its new recipient", async () => {
+    await page.viewport(1280, 800);
+    const members = createForgeDemoFixtures().members;
+    const target = members[1]!;
+    const session = target.sessions[0]!;
+    const onOpenThread = vi.fn();
+    const props = { projectName: "Test", members, handoffs: [], onOpenThread };
+    await using view = await render(<ForgePage {...props} />, { router: "/forge" });
+    await view.rerender(
+      <ForgePage {...props} focusSession={{ memberId: target.id, sessionId: session.id }} />,
+    );
+    await userEvent.click(view.getByRole("button", { name: "Open session" }));
+    expect(onOpenThread).toHaveBeenCalledWith(session.threadId, "chat");
+  });
 });

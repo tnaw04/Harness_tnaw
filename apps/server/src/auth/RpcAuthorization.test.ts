@@ -44,6 +44,9 @@ describe("RPC authorization scopes", () => {
 
   it("lets read-only clients see the Forge team but not edit it", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.forgeReadProject)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.forgeWatchProject)).toBe(
+      AuthOrchestrationReadScope,
+    );
     expect(requiredScopeForRpcMethod(WS_METHODS.forgeUpsertMember)).toBe(
       AuthOrchestrationOperateScope,
     );

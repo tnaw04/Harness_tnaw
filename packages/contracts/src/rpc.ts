@@ -10,11 +10,13 @@ import {
   ForgeArchiveMemberInput,
   ForgeAssignInput,
   ForgeAssignmentReceipt,
+  ForgeHandoffUpdate,
   ForgeMember,
   ForgeProject,
   ForgeReadProjectInput,
   ForgeTeamError,
   ForgeUpsertMemberInput,
+  ForgeWatchProjectInput,
 } from "./agentForge.ts";
 import {
   McpAppCallToolInput,
@@ -591,6 +593,7 @@ export const WS_METHODS = {
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
   forgeReadProject: "forge.readProject",
+  forgeWatchProject: "forge.watchProject",
   forgeUpsertMember: "forge.upsertMember",
   forgeArchiveMember: "forge.archiveMember",
   forgeAssign: "forge.assign",
@@ -2199,6 +2202,13 @@ const WsForgeReadProjectRpc = Rpc.make(WS_METHODS.forgeReadProject, {
   error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
 });
 
+const WsForgeWatchProjectRpc = Rpc.make(WS_METHODS.forgeWatchProject, {
+  payload: ForgeWatchProjectInput,
+  success: ForgeHandoffUpdate,
+  error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsForgeUpsertMemberRpc = Rpc.make(WS_METHODS.forgeUpsertMember, {
   payload: ForgeUpsertMemberInput,
   success: ForgeMember,
@@ -2371,6 +2381,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsForgeReadProjectRpc,
+  WsForgeWatchProjectRpc,
   WsForgeUpsertMemberRpc,
   WsForgeArchiveMemberRpc,
   WsForgeAssignRpc,

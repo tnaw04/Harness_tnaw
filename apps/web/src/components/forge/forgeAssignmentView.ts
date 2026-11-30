@@ -1,12 +1,11 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { ForgeAssignment } from "@t3tools/contracts";
+import type { ForgeAssignment, ForgeHandoff } from "@t3tools/contracts";
 
 import type { ForgeMemberActivityStatus, ForgeMemberSessionItem } from "./forgeSceneState";
 
-function sessionStatus(
-  assignment: ForgeAssignment,
+function threadStatus(
   thread: EnvironmentThreadShell | undefined,
-): ForgeMemberActivityStatus {
+): ForgeMemberActivityStatus | undefined {
   if (thread?.hasPendingApprovals) return "awaiting_approval";
   if (thread?.hasPendingUserInput) return "awaiting_input";
   if (thread?.blockedOnThreadWait) return "waiting_subtask";
@@ -27,17 +26,14 @@ function sessionStatus(
     case "cancelled":
     case "rolled_back":
       return "stopped";
-    default:
-      switch (assignment.launchStatus) {
-        case "queued":
-          return "starting";
-        case "failed":
-          return "error";
-        case "launched":
-          return "idle";
-      }
   }
 }
+
+const assignmentStatus = {
+  queued: "starting",
+  failed: "error",
+  launched: "idle",
+} as const;
 
 export function toForgeAssignmentSession(
   assignment: ForgeAssignment,
@@ -49,12 +45,30 @@ export function toForgeAssignmentSession(
     threadId: assignment.threadId,
     title: thread?.title ?? assignment.brief.split(/\r?\n/, 1)[0]!.slice(0, 100),
     goal: assignment.brief,
-    status: sessionStatus(assignment, thread),
+    status: threadStatus(thread) ?? assignmentStatus[assignment.launchStatus],
     updatedAt: thread?.updatedAt ?? assignment.createdAt,
     threadAvailable: thread !== undefined || assignment.launchStatus === "launched",
     errorMessage:
       thread?.source.lastError ?? (assignment.launchStatus === "failed" ? launchFailure : null),
     hasDiff: thread?.latestRun !== null && thread?.latestRun !== undefined,
     retryOf: assignment.retryOf,
+  };
+}
+
+export function toForgeHandoffSession(
+  handoff: ForgeHandoff,
+  thread: EnvironmentThreadShell | undefined,
+): ForgeMemberSessionItem {
+  return {
+    id: handoff.id,
+    threadId: handoff.targetThreadId,
+    title: thread?.title ?? handoff.goalSummary,
+    goal: handoff.goalSummary,
+    status: threadStatus(thread) ?? (handoff.status === "active" ? "starting" : handoff.status),
+    updatedAt: thread?.updatedAt ?? handoff.updatedAt,
+    threadAvailable: true,
+    errorMessage: thread?.source.lastError ?? null,
+    hasDiff: thread?.latestRun !== null && thread?.latestRun !== undefined,
+    retryable: false,
   };
 }

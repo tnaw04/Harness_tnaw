@@ -45,6 +45,7 @@ export interface ForgePageProps {
   readonly handoffs: readonly ForgeSceneHandoff[];
   readonly syncState?: ForgeRoomSyncState;
   readonly initialSelectedMemberId?: string | null;
+  readonly focusSession?: { readonly memberId: string; readonly sessionId: string };
   readonly initialViewMode?: ForgeViewMode;
   readonly initialReducedMotion?: boolean;
   readonly initialSoundEnabled?: boolean;
@@ -377,6 +378,7 @@ export function ForgePage({
   handoffs,
   syncState = "ready",
   initialSelectedMemberId = null,
+  focusSession,
   initialViewMode = "room",
   initialReducedMotion = false,
   initialSoundEnabled = false,
@@ -400,10 +402,14 @@ export function ForgePage({
 }: ForgePageProps) {
   const gt = useGT();
   const isNarrow = useIsNarrowForgeViewport();
-  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(
-    () => initialSelectedMemberId ?? members[0]?.id ?? null,
-  );
-  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [selection, setSelection] = useState(() => ({
+    memberId: initialSelectedMemberId ?? members[0]?.id ?? null,
+    sessionId: null as string | null,
+    handledFocus: null as string | null,
+  }));
+  const activeFocus = focusSession?.sessionId !== selection.handledFocus ? focusSession : undefined;
+  const selectedMemberId = activeFocus?.memberId ?? selection.memberId;
+  const selectedSessionId = activeFocus?.sessionId ?? selection.sessionId;
   const [viewMode, setViewMode] = useState<ForgeViewMode>(initialViewMode);
   const [reducedMotion, setReducedMotion] = useState<boolean>(initialReducedMotion);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initialSoundEnabled);
@@ -430,14 +436,21 @@ export function ForgePage({
         : null;
 
   function handleSelectMember(memberId: string, opener?: HTMLElement | null) {
-    setSelectedMemberId(memberId);
-    setSelectedSessionId(null);
+    setSelection({ memberId, sessionId: null, handledFocus: focusSession?.sessionId ?? null });
     if (opener) {
       openerRef.current = opener;
     }
     if (isNarrow) {
       setDrawerOpen(true);
     }
+  }
+
+  function selectSession(sessionId: string | null) {
+    setSelection({
+      memberId: resolvedSelectedId,
+      sessionId,
+      handledFocus: focusSession?.sessionId ?? null,
+    });
   }
 
   function handleSwitchViewMode(nextMode: ForgeViewMode) {
@@ -637,7 +650,7 @@ export function ForgePage({
             <ForgeMemberDetailContent
               member={selectedMember}
               selectedSessionId={selectedSessionId}
-              onSelectSessionId={setSelectedSessionId}
+              onSelectSessionId={selectSession}
               writeDisabled={writeDisabled}
               onAssignMember={onAssignMember}
               onStopSession={onStopSession}
@@ -711,7 +724,7 @@ export function ForgePage({
             <ForgeMemberDetailContent
               member={selectedMember}
               selectedSessionId={selectedSessionId}
-              onSelectSessionId={setSelectedSessionId}
+              onSelectSessionId={selectSession}
               writeDisabled={writeDisabled}
               onAssignMember={onAssignMember}
               onStopSession={onStopSession}

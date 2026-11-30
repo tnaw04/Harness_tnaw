@@ -100,6 +100,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
   [WS_METHODS.scheduledTasksUpsert]: "scheduledTasks",
   [WS_METHODS.forgeReadProject]: "orchestration",
+  [WS_METHODS.forgeWatchProject]: "orchestration",
   [WS_METHODS.forgeUpsertMember]: "orchestration",
   [WS_METHODS.forgeArchiveMember]: "orchestration",
   [WS_METHODS.forgeAssign]: "orchestration",

@@ -5,6 +5,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ForgeAssignInput,
+  type ForgeAssignmentReceipt,
   type ForgeMember,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -25,6 +26,43 @@ const member: ForgeMember = {
 };
 
 const recipient = { member, providerLabel: "Claude", modelLabel: "Claude Review" };
+
+it("accepts an exact persisted receipt even if the command promise does not settle", async () => {
+  const result = Promise.withResolvers<ForgeAssignmentReceipt>();
+  const assignment = {
+    assignmentId: ForgeAssignmentId.make("durable-assignment"),
+    threadId: ThreadId.make("durable-thread"),
+  };
+  const send = vi.fn((_input: ForgeAssignInput) => result.promise);
+  const accepted = vi.fn();
+  const props = {
+    recipients: [recipient],
+    initialMemberId: member.id,
+    workspaceRoot: "/tmp/forge-project",
+    initialBrief: "Xem diff",
+    enabled: true,
+    onClose: () => undefined,
+    onAssign: send,
+    onAccepted: accepted,
+  };
+  await using view = await render(<ForgeAssignDialog {...props} />);
+  await userEvent.click(page.getByRole("button", { name: "Send task" }));
+  const requestId = send.mock.calls[0]![0].requestId;
+  await view.rerender(
+    <ForgeAssignDialog
+      {...props}
+      assignments={[{ ...assignment, requestId: "another-request" }]}
+    />,
+  );
+  expect(accepted).not.toHaveBeenCalled();
+  await view.rerender(
+    <ForgeAssignDialog {...props} assignments={[{ ...assignment, requestId }]} />,
+  );
+  await vi.waitFor(() => expect(accepted).toHaveBeenCalledExactlyOnceWith(assignment));
+  result.resolve(assignment);
+  await expect.element(page.getByRole("textbox", { name: "Task brief" })).toBeEnabled();
+  expect(accepted).toHaveBeenCalledTimes(1);
+});
 
 it("previews the chosen bot and reuses its request ID after a transport failure", async () => {
   const receipt = {
@@ -83,7 +121,10 @@ it("retries a prior assignment with another recipient and keeps one request ID p
   });
   await using _screen = await render(
     <ForgeAssignDialog
-      recipients={[recipient, { member: replacement, providerLabel: "Codex", modelLabel: "GPT-5.4" }]}
+      recipients={[
+        recipient,
+        { member: replacement, providerLabel: "Codex", modelLabel: "GPT-5.4" },
+      ]}
       initialMemberId={member.id}
       workspaceRoot="/tmp/forge-project"
       initialBrief="Kiểm tra phần thay đổi"

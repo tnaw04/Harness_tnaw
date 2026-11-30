@@ -128,6 +128,7 @@ import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as ForgeTeam from "./orchestration-v2/forge/ForgeTeamService.ts";
 import * as ForgeAssignments from "./orchestration-v2/forge/ForgeAssignmentService.ts";
+import * as ForgeProjection from "./orchestration-v2/forge/ForgeProjectProjection.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1489,6 +1490,7 @@ export const layerWsRpc = (
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const forgeTeam = yield* ForgeTeam.make;
       const forgeAssignments = yield* ForgeAssignments.make;
+      const forgeProjection = yield* ForgeProjection.make;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2344,16 +2346,14 @@ export const layerWsRpc = (
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
-        [WS_METHODS.forgeReadProject]: (input) =>
-          forgeTeam
-            .readProject(input)
-            .pipe(
-              Effect.flatMap((project) =>
-                forgeAssignments
-                  .list(input.projectId)
-                  .pipe(Effect.map((assignments) => ({ ...project, assignments }))),
-              ),
-            ),
+        [WS_METHODS.forgeReadProject]: Effect.fn("forge.readProjectSnapshot")(function* (input) {
+          const team = yield* forgeTeam.readProject(input);
+          const assignments = yield* forgeAssignments.list(input.projectId);
+          const activity = yield* forgeProjection.read(input.projectId);
+          return { ...team, assignments, ...activity };
+        }),
+        [WS_METHODS.forgeWatchProject]: (input) =>
+          Stream.unwrap(forgeTeam.readProject(input).pipe(Effect.as(forgeProjection.watch(input)))),
         [WS_METHODS.forgeUpsertMember]: (input) => forgeTeam.upsertMember(input),
         [WS_METHODS.forgeArchiveMember]: (input) => forgeTeam.archiveMember(input),
         [WS_METHODS.forgeAssign]: (input) =>

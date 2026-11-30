@@ -3,6 +3,8 @@ import * as Schema from "effect/Schema";
 
 import {
   IsoDateTime,
+  NodeId,
+  NonNegativeInt,
   PositiveInt,
   ProjectId,
   ThreadId,
@@ -73,6 +75,7 @@ export type ForgeAssignmentReceipt = typeof ForgeAssignmentReceipt.Type;
 
 export const ForgeAssignment = Schema.Struct({
   ...ForgeAssignmentReceipt.fields,
+  requestId: Schema.optionalKey(ForgeAssignInput.fields.requestId),
   member: ForgeMember,
   brief: ForgeAssignInput.fields.brief,
   retryOf: Schema.NullOr(ForgeAssignmentId),
@@ -82,10 +85,48 @@ export const ForgeAssignment = Schema.Struct({
 });
 export type ForgeAssignment = typeof ForgeAssignment.Type;
 
+export const ForgeHandoff = Schema.Struct({
+  id: NodeId,
+  sourceMemberId: Schema.NullOr(ForgeMemberId),
+  targetMemberId: Schema.NullOr(ForgeMemberId),
+  sourceThreadId: ThreadId,
+  targetThreadId: ThreadId,
+  sourceLabel: Schema.String,
+  targetLabel: Schema.String,
+  goalSummary: Schema.String,
+  status: Schema.Literals(["active", "completed", "error"]),
+  createdAt: IsoDateTime,
+  updatedAt: IsoDateTime,
+});
+export type ForgeHandoff = typeof ForgeHandoff.Type;
+
+export const ForgeWatchProjectInput = Schema.Struct({
+  projectId: ProjectId,
+  afterSequence: NonNegativeInt,
+});
+export type ForgeWatchProjectInput = typeof ForgeWatchProjectInput.Type;
+
+export const ForgeHandoffUpdate = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("handoff"),
+    sequence: NonNegativeInt,
+    live: Schema.Boolean,
+    handoff: ForgeHandoff,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("reset"),
+    sequence: NonNegativeInt,
+    handoffs: Schema.Array(ForgeHandoff),
+  }),
+]);
+export type ForgeHandoffUpdate = typeof ForgeHandoffUpdate.Type;
+
 export const ForgeProject = Schema.Struct({
   projectId: ProjectId,
   members: Schema.Array(ForgeMember),
   assignments: Schema.Array(ForgeAssignment).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  handoffs: Schema.Array(ForgeHandoff).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
+  cursor: Schema.optionalKey(NonNegativeInt),
 });
 
 const ForgeCreateMemberInput = Schema.Struct({

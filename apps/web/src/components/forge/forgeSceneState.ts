@@ -29,6 +29,7 @@ export interface ForgeMemberSessionItem {
   readonly threadAvailable?: boolean;
   readonly pendingActionLabel?: string | null;
   readonly retryOf?: string | null;
+  readonly retryable?: boolean;
 }
 
 export interface ForgeSceneMember {
