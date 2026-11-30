@@ -52,6 +52,7 @@ import {
   lastUsedProjectKeySchema,
 } from "../hooks/useHandleNewThread";
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "../hooks/useLiveRefresh";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { formatProviderDriverKindLabel } from "../providerModels";
 import { useRightPanelStore } from "../rightPanelStore";
@@ -195,6 +196,13 @@ function ForgeRouteView() {
     project ? forgeTeam.confirmedMembersAtom(project.environmentId, project.id) : noTeamMembers,
   );
   const connected = environment?.connection.phase === "connected";
+  // The normal query stops polling at a settled or approval-gated run. A different
+  // client can start or approve work on this project even while its Forge is idle.
+  useLiveRefresh(query.isPending ? null : query.refresh, {
+    enabled: connected && selected !== undefined,
+    key: `forge:${selected?.key ?? ""}`,
+    intervalMs: LIVE_REFRESH_MIN_INTERVAL_MS,
+  });
   const members = mergeForgeMembers(query.data?.members ?? [], confirmed);
   const threadsById = new Map(
     threads
@@ -342,7 +350,10 @@ function ForgeRouteView() {
         members={sceneMembers}
         handoffs={handoffs}
         showWorkflowAction
-        onOpenWorkflows={() => setWorkflowProject(selected?.key ?? null)}
+        onOpenWorkflows={() => {
+          setWorkflowProject(selected?.key ?? null);
+          if (connected && !query.isPending) query.refresh();
+        }}
         {...(acceptedAssignment
           ? {
               focusSession: {
