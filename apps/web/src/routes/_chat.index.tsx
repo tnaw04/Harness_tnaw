@@ -14,6 +14,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../components/
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useDesktopStartupPage } from "../hooks/useDesktopStartupPage";
 import {
   readProject,
   useAllEnvironmentShellsBootstrapped,
@@ -26,14 +27,15 @@ function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
   const { view, project } = Route.useSearch();
+  const [startupPage] = useDesktopStartupPage();
 
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  if (isElectron && view !== "sessions") {
-    return <Navigate to="/forge" replace />;
+  if (isElectron && startupPage === "forge" && view !== "sessions") {
+    return <Navigate to="/forge" search={project === undefined ? {} : { project }} replace />;
   }
 
   return <IndexDraftLanding projectKey={project} />;

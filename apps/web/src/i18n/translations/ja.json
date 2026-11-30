@@ -8194,6 +8194,9 @@
     " 分間オフラインになります。再起動すると実行中のエージェントは停止します。"
   ],
   "c56b618d212bf018": "再起動して回収",
+  "fafe779e19e927e9": "Startup page",
+  "6d73ad6e751aaf07": "Choose what opens when you start the desktop app.",
+  "17f44cd586f9d381": "Sessions",
   "6b6ac43d7def4a04": "環境を確認しています…",
   "ec617524d49f21be": "{total} 件中 {failed} 件が失敗",
   "c3a1c907ccb50ecf": "接続チェックに成功しました",

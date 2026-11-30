@@ -8253,6 +8253,9 @@
     " 分钟内处于离线状态。重启时正在运行的智能体会停止。"
   ],
   "c56b618d212bf018": "重启并回收",
+  "fafe779e19e927e9": "Startup page",
+  "6d73ad6e751aaf07": "Choose what opens when you start the desktop app.",
+  "17f44cd586f9d381": "Sessions",
   "6b6ac43d7def4a04": "正在检查环境…",
   "ec617524d49f21be": "{total} 个中有 {failed} 个失败",
   "c3a1c907ccb50ecf": "连接检查通过",

@@ -8196,6 +8196,9 @@
     "분 동안 오프라인 상태가 됩니다. 실행 중인 에이전트는 다시 시작할 때 중지됩니다."
   ],
   "c56b618d212bf018": "다시 시작하고 회수",
+  "fafe779e19e927e9": "Startup page",
+  "6d73ad6e751aaf07": "Choose what opens when you start the desktop app.",
+  "17f44cd586f9d381": "Sessions",
   "6b6ac43d7def4a04": "환경 확인 중…",
   "ec617524d49f21be": "{total}개 중 {failed}개 실패",
   "c3a1c907ccb50ecf": "연결 확인 통과",

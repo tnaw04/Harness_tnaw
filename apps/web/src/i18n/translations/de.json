@@ -8235,6 +8235,9 @@
     " Min. offline. Laufende Agenten werden beim Neustart beendet."
   ],
   "c56b618d212bf018": "Neu starten und zurückgewinnen",
+  "fafe779e19e927e9": "Startup page",
+  "6d73ad6e751aaf07": "Choose what opens when you start the desktop app.",
+  "17f44cd586f9d381": "Sessions",
   "6b6ac43d7def4a04": "Umgebungen werden geprüft…",
   "ec617524d49f21be": "{failed} von {total} fehlgeschlagen",
   "c3a1c907ccb50ecf": "Verbindungsprüfungen erfolgreich",

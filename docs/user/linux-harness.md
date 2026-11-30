@@ -14,6 +14,8 @@ chmod +x "$app"
 
 Nếu hệ thống không mount được AppImage bằng FUSE, thêm `APPIMAGE_EXTRACT_AND_RUN=1` vào trước lệnh chạy. Dữ liệu mặc định nằm ở `${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/userdata`. Nếu trước đây anh chạy thử với một `T3CODE_HOME` riêng, truyền lại đường dẫn đó để mở các thread cũ. Harness đăng ký liên kết Linux theo dạng `harness-tnaw://`.
 
+Lò Rèn là trang khởi động mặc định. Trong **Cài đặt → Giao diện → Trang khi khởi động**, anh có thể chọn **Phiên**. Biểu tượng **Lò Rèn** ở thanh bên mở lại phòng từ phiên đang xem. Liên kết trực tiếp tới phiên mở phiên đích.
+
 Khi ghép nối bằng hướng dẫn hoặc CLI của T3 Code gốc, sao chép **Pairing URL** vào phần kết nối môi trường trong Harness. Các liên kết ngoài ứng dụng bắt đầu bằng `t3code://` dùng trình xử lý của T3 Code trên máy.
 
 ## Chạy từ mã nguồn
