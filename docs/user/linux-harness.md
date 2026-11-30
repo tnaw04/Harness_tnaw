@@ -51,6 +51,12 @@ Chạy `command -v agy` và `agy --version` trên máy chạy server. Harness c�
 4. Tạo thread, chọn model dưới **Antigravity**, rồi gửi yêu cầu. Anh có thể đọc output và diff, phản hồi yêu cầu quyền, dừng lượt đang chạy và mở lại thread từ ứng dụng.
 5. Để phối hợp với Codex hoặc Claude, yêu cầu agent cha dùng `orchestrator_capabilities` và giao một việc qua `delegate_task` với `target.driverKind: "antigravity"`. Dùng mục tiêu rõ ràng và chọn chung checkout nếu chỉ đọc. [Thiết lập Antigravity](./providers-antigravity.md#use-a-manual-installation) · [Luồng giao việc](../internals/dieu-phoi-agent.md)
 
+## Chạy một luồng trong Lò Rèn
+
+Trong **Thiết lập đội**, chọn CLI, model, vai trò và chỉ dẫn cho từng bot của dự án. Mở **Luồng → Tạo mẫu luồng** để chọn người nhận theo từng bước, sắp thứ tự và quyết định khi nào cần duyệt. Lưu mẫu, dùng **Xem trước luồng** để kiểm tra người nhận hiện tại rồi nhập việc cần làm và chạy.
+
+Lượt chạy giữ cấu hình tại lúc xác nhận. Anh có thể mở kết quả từng bước, duyệt để tiếp tục, chọn bot khác khi chạy lại một bước lỗi hoặc dừng cả lượt. Lượt đang chờ duyệt vẫn còn khi mở lại ứng dụng.
+
 ## Kiểm tra trên một repo Git mới
 
 Tạo thư mục thử nghiệm rồi chọn nó bằng thao tác thêm dự án trong Harness_tnaw.

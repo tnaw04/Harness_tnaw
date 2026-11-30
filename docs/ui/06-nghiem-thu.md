@@ -31,3 +31,13 @@ Bảng này là điều kiện kiểm tra khi triển khai. Dùng workspace th�
 - **Bản workflow** · Đạt toàn bộ ca của bản đầu và các ca WF. Chạy một chuỗi ba provider rồi chạy lại với người nhận được đổi trong cấu hình.
 
 Ghi phiên bản build, CLI/model, điều kiện thử, ca đạt hoặc bị chặn và nguyên nhân. Tài khoản hết quota không được ghi như ca đạt. Chạy lại ca bị chặn trước khi công bố provider đó đã nghiệm thu.
+
+## Kết quả AppImage Linux x86_64 0.1.11
+
+Kiểm tra trên dự án Git thử và thư mục dữ liệu riêng ngày 01-12-2026.
+
+- **Bàn giao.** Claude → Claude và Codex → Claude mở đúng phiên con và hiện kết quả từ Lò Rèn. Chiều Claude → Codex mở đúng phiên con. Phiên Codex hoàn tất và phiên Claude xác nhận đã nhận câu trả lời.
+- **Luồng.** Chạy hai bot Codex (`gpt-6.2-sol`) với bước đầu chờ duyệt. App chọn mẫu vừa lưu, hiển thị đúng người nhận từng bước, giữ bước chờ duyệt sau tải lại và chỉ chạy bước hai sau khi duyệt. Cả hai kết quả hiển thị trong lượt chạy.
+- **Khởi động và nâng cấp.** App mở Lò Rèn mặc định, ghi nhớ lựa chọn **Phiên** và mở lại Lò Rèn từ thanh bên. Bản sao SQLite từ bản trước được nâng lược đồ và vẫn mở được câu trả lời trong phiên con đã lưu.
+- **Ngôn ngữ.** Chuyển Tiếng Việt → English → Tiếng Việt từ cài đặt và mở lại câu trả lời đã lưu. Cần thêm ca đổi ngôn ngữ khi agent đang chạy.
+- **AGY.** `agy` 1.5.20 liệt kê được model khi chạy trực tiếp. Hồ sơ Harness thử riêng chưa có model để giao việc. Cần đăng nhập Antigravity trong Harness và chạy lại ca có AGY cùng chuỗi ba provider.

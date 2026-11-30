@@ -111,7 +111,7 @@
 
 **Điểm nghiệm thu** · Lò Rèn nhận và phản ánh việc thật của ba CLI. Người dùng giao đúng bot, trả lời hoặc duyệt, xem kết quả, theo dõi bàn giao và tải lại mà không sinh tác vụ trùng.
 
-**Đã chạy trên AppImage Linux** · Claude nhận việc trực tiếp, bàn giao theo ID cho một bot Claude khác và trả kết quả trong phiên con. Lò Rèn nhận hoạt động trực tiếp và mở đúng phiên. Đợt nghiệm thu liên CLI còn ca Codex → Claude và ca có AGY trong cấu hình thử riêng.
+**Đã chạy trên AppImage Linux** · Claude → Claude và Codex → Claude đã bàn giao theo ID bot và mở đúng phiên con từ Lò Rèn. Chiều Claude → Codex tạo đúng phiên con và agent cha xác nhận đã nhận kết quả. Ca có AGY cần một instance Antigravity đã đăng nhập và tải được model trong Harness.
 
 ## Đợt 4 · Luồng nhiều bước do chủ dự án định nghĩa
 
