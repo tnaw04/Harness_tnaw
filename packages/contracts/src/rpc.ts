@@ -7,6 +7,14 @@ import {
 } from "./orchestrationV2.ts";
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
+  ForgeArchiveMemberInput,
+  ForgeMember,
+  ForgeProject,
+  ForgeReadProjectInput,
+  ForgeTeamError,
+  ForgeUpsertMemberInput,
+} from "./agentForge.ts";
+import {
   McpAppCallToolInput,
   McpAppCallToolResult,
   McpAppReadResourceInput,
@@ -580,6 +588,9 @@ export const WS_METHODS = {
 
   scheduledTasksSubscribe: "scheduledTasks.subscribe",
   scheduledTasksUpsert: "scheduledTasks.upsert",
+  forgeReadProject: "forge.readProject",
+  forgeUpsertMember: "forge.upsertMember",
+  forgeArchiveMember: "forge.archiveMember",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
@@ -2179,6 +2190,24 @@ const WsScheduledTasksUpsertRpc = Rpc.make(WS_METHODS.scheduledTasksUpsert, {
   error: Schema.Union([ScheduledTaskError, EnvironmentAuthorizationError]),
 });
 
+const WsForgeReadProjectRpc = Rpc.make(WS_METHODS.forgeReadProject, {
+  payload: ForgeReadProjectInput,
+  success: ForgeProject,
+  error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
+});
+
+const WsForgeUpsertMemberRpc = Rpc.make(WS_METHODS.forgeUpsertMember, {
+  payload: ForgeUpsertMemberInput,
+  success: ForgeMember,
+  error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
+});
+
+const WsForgeArchiveMemberRpc = Rpc.make(WS_METHODS.forgeArchiveMember, {
+  payload: ForgeArchiveMemberInput,
+  success: ForgeMember,
+  error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSetEnabledRpc = Rpc.make(WS_METHODS.scheduledTasksSetEnabled, {
   payload: ScheduledTaskSetEnabledInput,
   success: ScheduledTaskMutationResult,
@@ -2332,6 +2361,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSignalProcessRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
+  WsForgeReadProjectRpc,
+  WsForgeUpsertMemberRpc,
+  WsForgeArchiveMemberRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,
