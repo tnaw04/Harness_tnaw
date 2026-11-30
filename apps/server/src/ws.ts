@@ -65,6 +65,7 @@ import {
   OrchestrationV2GetShellSnapshotError,
   OrchestrationV2GetThreadProjectionError,
   OrchestrationV2ThreadLaunchError,
+  ForgeTeamError,
   type OrchestrationProjectShell,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ShellStreamItem,
@@ -126,6 +127,7 @@ import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManag
 import * as ThreadLaunchService from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts";
 import * as ForgeTeam from "./orchestration-v2/forge/ForgeTeamService.ts";
+import * as ForgeAssignments from "./orchestration-v2/forge/ForgeAssignmentService.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
@@ -1486,6 +1488,7 @@ export const layerWsRpc = (
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const forgeTeam = yield* ForgeTeam.make;
+      const forgeAssignments = yield* ForgeAssignments.make;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const guestShares = yield* GuestShareService.GuestShareService;
       const pullRequests = yield* PullRequestService.PullRequestService;
@@ -2341,9 +2344,28 @@ export const layerWsRpc = (
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
-        [WS_METHODS.forgeReadProject]: (input) => forgeTeam.readProject(input),
+        [WS_METHODS.forgeReadProject]: (input) =>
+          forgeTeam
+            .readProject(input)
+            .pipe(
+              Effect.flatMap((project) =>
+                forgeAssignments
+                  .list(input.projectId)
+                  .pipe(Effect.map((assignments) => ({ ...project, assignments }))),
+              ),
+            ),
         [WS_METHODS.forgeUpsertMember]: (input) => forgeTeam.upsertMember(input),
         [WS_METHODS.forgeArchiveMember]: (input) => forgeTeam.archiveMember(input),
+        [WS_METHODS.forgeAssign]: (input) =>
+          startup
+            .enqueueCommand(forgeAssignments.assign(input))
+            .pipe(
+              Effect.mapError((error) =>
+                error._tag === "ForgeTeamError"
+                  ? error
+                  : new ForgeTeamError({ code: "persistence" }),
+              ),
+            ),
         [WS_METHODS.scheduledTasksSetEnabled]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.setEnabled(input)),

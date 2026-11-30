@@ -8,6 +8,8 @@ import {
 import { OrchestrationDispatchCommandError } from "./orchestrationDispatch.ts";
 import {
   ForgeArchiveMemberInput,
+  ForgeAssignInput,
+  ForgeAssignmentReceipt,
   ForgeMember,
   ForgeProject,
   ForgeReadProjectInput,
@@ -591,6 +593,7 @@ export const WS_METHODS = {
   forgeReadProject: "forge.readProject",
   forgeUpsertMember: "forge.upsertMember",
   forgeArchiveMember: "forge.archiveMember",
+  forgeAssign: "forge.assign",
   scheduledTasksSetEnabled: "scheduledTasks.setEnabled",
   scheduledTasksDelete: "scheduledTasks.delete",
   scheduledTasksRunNow: "scheduledTasks.runNow",
@@ -2208,6 +2211,12 @@ const WsForgeArchiveMemberRpc = Rpc.make(WS_METHODS.forgeArchiveMember, {
   error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
 });
 
+const WsForgeAssignRpc = Rpc.make(WS_METHODS.forgeAssign, {
+  payload: ForgeAssignInput,
+  success: ForgeAssignmentReceipt,
+  error: Schema.Union([ForgeTeamError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSetEnabledRpc = Rpc.make(WS_METHODS.scheduledTasksSetEnabled, {
   payload: ScheduledTaskSetEnabledInput,
   success: ScheduledTaskMutationResult,
@@ -2364,6 +2373,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsForgeReadProjectRpc,
   WsForgeUpsertMemberRpc,
   WsForgeArchiveMemberRpc,
+  WsForgeAssignRpc,
   WsScheduledTasksSetEnabledRpc,
   WsScheduledTasksDeleteRpc,
   WsScheduledTasksRunNowRpc,

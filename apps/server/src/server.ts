@@ -111,6 +111,8 @@ import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
+import * as ForgeAssignments from "./orchestration-v2/forge/ForgeAssignmentService.ts";
+import * as Schedule from "effect/Schedule";
 import * as ServerOwnership from "./serverOwnership.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
 import { hasCloudPublicConfig } from "./cloud/publicConfig.ts";
@@ -952,6 +954,24 @@ const layerMakeServer = Layer.unwrap(
         );
       }),
     );
+    const layerForgeAssignments = Layer.effectDiscard(
+      Effect.gen(function* () {
+        const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+        const assignments = yield* ForgeAssignments.make;
+        yield* startup.awaitCommandReady.pipe(
+          Effect.andThen(
+            assignments.launchPending.pipe(
+              Effect.catch(() =>
+                Effect.logWarning("Unable to process the Forge assignment queue."),
+              ),
+              Effect.repeat(Schedule.spaced("1 second")),
+            ),
+          ),
+          Effect.ignore,
+          Effect.forkScoped,
+        );
+      }),
+    );
     const layerRuntimeState = Layer.effectDiscard(
       Effect.gen(function* () {
         yield* Deferred.succeed(runtimeStateParked, undefined).pipe(Effect.orDie);
@@ -1356,6 +1376,7 @@ const layerMakeServer = Layer.unwrap(
       layerRoutes,
       layerHttpListening,
       layerDesktopReadySignal,
+      layerForgeAssignments,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,

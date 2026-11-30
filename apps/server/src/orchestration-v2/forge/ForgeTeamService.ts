@@ -95,10 +95,11 @@ export const make = Effect.gen(function* () {
     return { projectId: input.projectId, members };
   });
 
-  const upsertMember = Effect.fn("forge.upsertMember")(function* (input: ForgeUpsertMemberInput) {
-    const project = yield* projectFor(input.projectId);
-    if (input.id !== undefined) yield* requireCurrentRevision(input);
-    const { instanceId, model } = input.modelSelection;
+  const requireModel = Effect.fn("forge.requireModel")(function* (
+    project: Effect.Success<ReturnType<typeof projectFor>>,
+    modelSelection: ModelSelection,
+  ) {
+    const { instanceId, model } = modelSelection;
     const provider = (yield* providers.getProviders).find(
       (entry) => entry.instanceId === instanceId,
     );
@@ -111,13 +112,27 @@ export const make = Effect.gen(function* () {
       !isForgeProviderReady(provider) ||
       !models?.some((entry) => entry.slug === model) ||
       !(yield* threads.isProviderInstanceEnabledForProject({
-        projectId: input.projectId,
+        projectId: project.id,
         instanceId,
       }))
     ) {
       return yield* new ForgeTeamError({ code: "model_unavailable" });
     }
+  });
 
+  const resolveMember = Effect.fn("forge.resolveMember")(function* (
+    input: ForgeArchiveMemberInput,
+  ) {
+    const project = yield* projectFor(input.projectId);
+    const member = yield* requireCurrentRevision(input);
+    yield* requireModel(project, member.modelSelection);
+    return member;
+  });
+
+  const upsertMember = Effect.fn("forge.upsertMember")(function* (input: ForgeUpsertMemberInput) {
+    const project = yield* projectFor(input.projectId);
+    if (input.id !== undefined) yield* requireCurrentRevision(input);
+    yield* requireModel(project, input.modelSelection);
     const encodedModel = yield* encodeModelSelection(input.modelSelection).pipe(
       Effect.mapError(persistenceError),
     );
@@ -173,5 +188,5 @@ export const make = Effect.gen(function* () {
     return yield* persistenceError();
   });
 
-  return { readProject, upsertMember, archiveMember };
+  return { readProject, upsertMember, archiveMember, resolveMember };
 });

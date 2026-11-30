@@ -1,7 +1,15 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, PositiveInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  PositiveInt,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { RuntimeMode } from "./providerPolicy.ts";
 import { isProviderAvailable, type ServerProvider } from "./server.ts";
 
 export const ForgeMemberId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
@@ -37,9 +45,42 @@ export const isForgeProviderReady = (provider: ServerProvider): boolean =>
 export const ForgeReadProjectInput = Schema.Struct({ projectId: ProjectId });
 export type ForgeReadProjectInput = typeof ForgeReadProjectInput.Type;
 
+export const ForgeAssignmentId = TrimmedNonEmptyString.check(Schema.isMaxLength(64)).pipe(
+  Schema.brand("ForgeAssignmentId"),
+);
+export type ForgeAssignmentId = typeof ForgeAssignmentId.Type;
+
+export const ForgeAssignInput = Schema.Struct({
+  projectId: ProjectId,
+  memberId: ForgeMemberId,
+  expectedMemberRevision: PositiveInt,
+  requestId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  brief: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+  retryOf: Schema.optionalKey(ForgeAssignmentId),
+});
+export type ForgeAssignInput = typeof ForgeAssignInput.Type;
+
+export const ForgeAssignmentReceipt = Schema.Struct({
+  assignmentId: ForgeAssignmentId,
+  threadId: ThreadId,
+});
+export type ForgeAssignmentReceipt = typeof ForgeAssignmentReceipt.Type;
+
+export const ForgeAssignment = Schema.Struct({
+  ...ForgeAssignmentReceipt.fields,
+  member: ForgeMember,
+  brief: ForgeAssignInput.fields.brief,
+  retryOf: Schema.NullOr(ForgeAssignmentId),
+  createdAt: IsoDateTime,
+  runtimeMode: RuntimeMode,
+  launchStatus: Schema.Literals(["queued", "launched", "failed"]),
+});
+export type ForgeAssignment = typeof ForgeAssignment.Type;
+
 export const ForgeProject = Schema.Struct({
   projectId: ProjectId,
   members: Schema.Array(ForgeMember),
+  assignments: Schema.Array(ForgeAssignment).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
 
 const ForgeCreateMemberInput = Schema.Struct({
@@ -72,6 +113,8 @@ export class ForgeTeamError extends Schema.TaggedError<ForgeTeamError>()("ForgeT
     "member_archived",
     "revision_conflict",
     "model_unavailable",
+    "request_conflict",
+    "assignment_not_found",
     "persistence",
   ]),
   currentMember: Schema.optionalKey(ForgeMember),
