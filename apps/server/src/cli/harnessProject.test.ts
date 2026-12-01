@@ -90,6 +90,48 @@ it.live("registers the enclosing Git root from a subdirectory and reuses the pro
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
+it.live("registers a nested Git checkout inside an existing project's checkout", () =>
+  Effect.gen(function* () {
+    const { repo, subdirectory } = yield* setup();
+    yield* git(subdirectory, ["init", "--quiet"]);
+    const outer = { id: ProjectId.make("outer"), title: "Outer", workspaceRoot: repo };
+    const { tools, projects } = projectTools([outer]);
+
+    const inner = yield* resolveHarnessProject(tools, subdirectory);
+    assert.strictEqual(inner.workspaceRoot, subdirectory);
+    assert.deepStrictEqual(yield* resolveHarnessProject(tools, subdirectory), inner);
+    assert.deepStrictEqual(yield* resolveHarnessProject(tools, outer.id), outer);
+    assert.lengthOf(projects, 2);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.live("registers a linked Git checkout when the main checkout already has a project", () =>
+  Effect.gen(function* () {
+    const { home, repo } = yield* setup();
+    const path = yield* Path.Path;
+    const worktree = path.join(home, "worktree");
+    yield* git(repo, [
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "-m",
+      "initial",
+    ]);
+    yield* git(repo, ["worktree", "add", "--quiet", "--detach", worktree]);
+    const primary = { id: ProjectId.make("primary"), title: "Main", workspaceRoot: repo };
+    const { tools, projects } = projectTools([primary]);
+
+    const linked = yield* resolveHarnessProject(tools, worktree);
+    assert.strictEqual(linked.workspaceRoot, worktree);
+    assert.deepStrictEqual(yield* resolveHarnessProject(tools, repo), primary);
+    assert.lengthOf(projects, 2);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
 it.live(
   "rejects a non-Git home, a Git repository file, a bare repository, and a missing path",
   () =>

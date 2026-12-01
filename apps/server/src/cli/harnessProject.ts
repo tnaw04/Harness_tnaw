@@ -1,27 +1,34 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import { expandHomePath } from "../os-jank.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
-import { ProjectResolution, resolveProject, type ThreadTools } from "./thread.ts";
+import {
+  listAllProjects,
+  ProjectResolution,
+  resolveListedProject,
+  ThreadProjectNotFoundError,
+  type ThreadTools,
+} from "./thread.ts";
 
-/** Keep existing project selection, and register a Git worktree only on first use. */
+/** A directory inside a Git checkout resolves to that checkout's own project. */
 export const resolveHarnessProject = Effect.fn("cli.harness.resolveProject")(function* (
   tools: ThreadTools,
   query: string,
 ) {
-  const lookup = yield* Effect.result(resolveProject(tools, query));
-  if (lookup._tag === "Success") return lookup.success;
-  const notFound = lookup.failure;
-  if (notFound._tag !== "ThreadProjectNotFoundError" || query.trim() === "") return yield* notFound;
+  const projects = yield* listAllProjects(tools);
+  const byId = projects.find((project) => project.id === query);
+  if (byId !== undefined) return byId;
 
   const path = yield* Path.Path;
   const fs = yield* FileSystem.FileSystem;
   const directory = path.resolve(yield* HostProcess.WorkingDirectory, yield* expandHomePath(query));
   const info = yield* fs.stat(directory).pipe(Effect.orElseSucceed(() => undefined));
-  if (info?.type !== "Directory") return yield* notFound;
+  if (info?.type !== "Directory" || query.trim() === "")
+    return yield* resolveListedProject(projects, query);
 
   const git = yield* VcsProcess.VcsProcess.use((vcs) =>
     vcs.run({
@@ -38,8 +45,20 @@ export const resolveHarnessProject = Effect.fn("cli.harness.resolveProject")(fun
   );
   // Git appends one newline. Preserve whitespace that belongs to the path.
   const root = git?.stdout.replace(/\n$/u, "");
-  if (git?.exitCode !== 0 || root === undefined || !path.isAbsolute(root)) return yield* notFound;
+  if (git?.exitCode !== 0 || root === undefined || !path.isAbsolute(root))
+    return yield* resolveListedProject(projects, query);
+  const notFound = new ThreadProjectNotFoundError({ identifier: query });
   const workspaceRoot = yield* fs.realPath(root).pipe(Effect.mapError(() => notFound));
+  const findAtRoot = (entries: ReadonlyArray<typeof ProjectResolution.Type>) =>
+    Effect.findFirst(entries, (entry) =>
+      fs.realPath(entry.workspaceRoot).pipe(
+        Effect.orElseSucceed(() => entry.workspaceRoot),
+        Effect.map((entryRoot) => entryRoot === workspaceRoot),
+      ),
+    ).pipe(Effect.map(Option.getOrUndefined));
+  const existing = yield* findAtRoot(projects);
+  if (existing !== undefined) return existing;
+
   // The project API trims workspace paths, which could otherwise register a sibling folder.
   if (workspaceRoot.trim() !== workspaceRoot) return yield* notFound;
 
@@ -52,15 +71,14 @@ export const resolveHarnessProject = Effect.fn("cli.harness.resolveProject")(fun
     .pipe(
       // Another process may have registered this root, or our reply may have been lost.
       Effect.catch((createError) =>
-        Effect.gen(function* () {
-          const existing = yield* resolveProject(tools, workspaceRoot).pipe(
-            Effect.mapError(() => createError),
-          );
-          const existingRoot = yield* fs
-            .realPath(existing.workspaceRoot)
-            .pipe(Effect.mapError(() => createError));
-          return existingRoot === workspaceRoot ? existing : yield* createError;
-        }),
+        listAllProjects(tools).pipe(
+          Effect.mapError(() => createError),
+          Effect.flatMap(findAtRoot),
+          Effect.filterOrFail(
+            (registered) => registered !== undefined,
+            () => createError,
+          ),
+        ),
       ),
     );
 });

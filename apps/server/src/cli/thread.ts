@@ -278,8 +278,10 @@ export const readMessageArgument = Effect.fn("cli.thread.readMessage")(function*
   return text;
 });
 
-const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (tools: ThreadTools) {
-  const projects: Array<(typeof ProjectListResult.Type)["projects"][number]> = [];
+export const listAllProjects = Effect.fn("cli.thread.listAllProjects")(function* (
+  tools: ThreadTools,
+) {
+  const projects: Array<typeof ProjectResolution.Type> = [];
   let cursor: number | null = 0;
   while (cursor !== null) {
     const page: typeof ProjectListResult.Type = yield* tools.call(
@@ -324,7 +326,13 @@ export const resolveProject = Effect.fn("cli.thread.resolveProject")(function* (
   tools: ThreadTools,
   identifier: string,
 ) {
-  const projects = yield* listAllProjects(tools);
+  return yield* resolveListedProject(yield* listAllProjects(tools), identifier);
+});
+
+export const resolveListedProject = Effect.fn("cli.thread.resolveListedProject")(function* (
+  projects: ReadonlyArray<typeof ProjectResolution.Type>,
+  identifier: string,
+) {
   const byId = projects.find((project) => project.id === identifier);
   if (byId !== undefined) return byId;
 
