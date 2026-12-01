@@ -163,10 +163,14 @@ const ToolResult = Schema.Struct({
 
 const decodeToolResult = Schema.decodeUnknownEffect(ToolResult);
 
+export const ProjectResolution = Schema.Struct({
+  id: ProjectId,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+});
+
 const ProjectListResult = Schema.Struct({
-  projects: Schema.Array(
-    Schema.Struct({ id: ProjectId, title: Schema.String, workspaceRoot: Schema.String }),
-  ),
+  projects: Schema.Array(ProjectResolution),
   nextCursor: Schema.NullOr(Schema.Int),
 });
 

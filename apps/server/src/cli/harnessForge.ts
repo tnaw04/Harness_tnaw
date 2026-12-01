@@ -17,9 +17,10 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { projectLocationFlags } from "./config.ts";
 import { cliText, reportHarnessError, type HarnessLanguage } from "./harnessLocale.ts";
+import { resolveHarnessProject } from "./harnessProject.ts";
 import { withHarnessRpc, type HarnessRpc } from "./harnessRpc.ts";
 import { ensureHarnessServer } from "./harnessServer.ts";
-import { resolveProject, ThreadUsageError, withThreadTools } from "./thread.ts";
+import { ThreadUsageError, withThreadTools } from "./thread.ts";
 
 const flags = {
   ...projectLocationFlags,
@@ -111,7 +112,7 @@ const withForgeProject = Effect.fn("cli.harness.forgeProject")(function* <A, E, 
   return yield* Effect.gen(function* () {
     const sessionFlags = yield* ensureHarnessServer(options);
     const { id: projectId } = yield* withThreadTools(sessionFlags, (tools) =>
-      resolveProject(tools, options.project),
+      resolveHarnessProject(tools, options.project),
     );
     return yield* withHarnessRpc(sessionFlags, (rpc) =>
       rpc[WS_METHODS.forgeReadProject]({ projectId }).pipe(

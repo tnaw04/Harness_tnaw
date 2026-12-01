@@ -20,13 +20,13 @@ import { projectLocationFlags } from "./config.ts";
 import { runHarnessChat, watchHarnessRun } from "./harnessChat.ts";
 import { harnessForgeCommands } from "./harnessForge.ts";
 import { cliText, reportHarnessError, type HarnessLanguage } from "./harnessLocale.ts";
+import { resolveHarnessProject } from "./harnessProject.ts";
 import { withHarnessRpc } from "./harnessRpc.ts";
 import { ensureHarnessServer, harnessServerCommand } from "./harnessServer.ts";
 import {
   decodeThreadId,
   finishRun,
   readMessageArgument,
-  resolveProject,
   ThreadLaunchResult,
   ThreadUsageError,
   threadIsIdle,
@@ -124,7 +124,7 @@ const launchHarnessThread = Effect.fn("cli.harness.launch")(function* (
   },
   language: HarnessLanguage,
 ) {
-  const project = yield* resolveProject(tools, input.project);
+  const project = yield* resolveHarnessProject(tools, input.project);
   const modelSelection = yield* resolveHarnessModel(tools, input.provider, input.model, language);
   return yield* tools.call(
     "t3_thread_launch",

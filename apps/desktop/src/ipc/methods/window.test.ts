@@ -91,7 +91,7 @@ const backendConfigurationLayer = Layer.succeed(
     resolvePrimary: Effect.die("unexpected resolvePrimary"),
     resolvePrimaryLabel: Effect.succeed("Windows"),
     resolveWsl: () => Effect.die("unexpected resolveWsl"),
-    currentBootstrapToken: Effect.succeed("current-window-token"),
+    currentBootstrapToken: (secret) => Effect.succeed(`current-window-token-for-${secret}`),
   } satisfies DesktopBackendConfiguration.DesktopBackendConfiguration["Service"],
 );
 
@@ -110,7 +110,7 @@ describe("getLocalEnvironmentBootstraps", () => {
           runningDistro: "Ubuntu",
           httpBaseUrl: "http://127.0.0.1:3774/",
           wsBaseUrl: "ws://127.0.0.1:3774/",
-          bootstrapToken: "current-window-token",
+          bootstrapToken: "current-window-token-for-desktop-secret",
         },
       ]);
     }).pipe(

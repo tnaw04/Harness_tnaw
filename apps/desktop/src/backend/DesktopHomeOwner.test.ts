@@ -85,6 +85,32 @@ describe("DesktopHomeOwner.readLiveHomeOwner", () => {
     }),
   );
 
+  it.effect("recognizes the Harness server with its loopback address and owner ID", () =>
+    Effect.gen(function* () {
+      const owner = yield* readOwnerWithRuntimeFile(
+        JSON.stringify({
+          pid: process.pid,
+          port: 3790,
+          ownerId: "current-owner",
+          host: "127.0.0.1",
+          origin: "http://127.0.0.1:3790",
+          harnessHeadless: true,
+        }),
+      );
+      assert.deepStrictEqual(
+        owner,
+        Option.some({
+          pid: process.pid,
+          port: 3790,
+          ownerId: "current-owner",
+          host: "127.0.0.1",
+          origin: "http://127.0.0.1:3790",
+          harnessHeadless: true,
+        }),
+      );
+    }),
+  );
+
   it.effect("ignores a missing, malformed or dead owner record", () =>
     Effect.gen(function* () {
       assert.isTrue(Option.isNone(yield* readOwnerWithRuntimeFile(undefined)));
@@ -96,25 +122,78 @@ describe("DesktopHomeOwner.readLiveHomeOwner", () => {
   );
 });
 
-describe("DesktopHomeOwner.awaitHomeOwnershipRelease", () => {
+describe("DesktopHomeOwner.readHarnessHeadlessAttachment", () => {
+  it.effect("accepts a locked local owner only with matching process and credential records", () =>
+    withTempHome((userdata) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const startTicks = "1234";
+        const secret = "a".repeat(64);
+        const runtime = {
+          pid: process.pid,
+          port: 3790,
+          ownerId: "current-owner",
+          host: "127.0.0.1",
+          origin: "http://127.0.0.1:3790",
+          harnessHeadless: true,
+          harnessHeadlessStartTicks: startTicks,
+        } as const;
+        const readAttachment = DesktopHomeOwner.readHarnessHeadlessAttachment().pipe(
+          Effect.provideService(FileSystem.FileSystem, {
+            ...fs,
+            readFileString: (path, encoding) => path === `/proc/${process.pid}/stat`
+              ? Effect.succeed(`${process.pid} (test ) process) S ${"0 ".repeat(18)}${startTicks}`)
+              : fs.readFileString(path, encoding),
+          }),
+        );
+        const runtimePath = `${userdata}/server-runtime.json`;
+        const secretPath = `${userdata}/secrets/harness-desktop-bootstrap.bin`;
+        yield* fs.makeDirectory(`${userdata}/secrets`);
+        yield* fs.writeFileString(runtimePath, JSON.stringify(runtime));
+        yield* fs.writeFileString(secretPath, `current-owner:${secret}`);
+        assert.isTrue(Option.isNone(yield* readAttachment));
+
+        using lock = new NodeSqlite.DatabaseSync(`${userdata}/server-owner.sqlite`);
+        lock.exec("BEGIN EXCLUSIVE;");
+        const attached = Option.getOrThrow(yield* readAttachment);
+        assert.equal(attached.attachedPid, process.pid);
+        assert.equal(attached.httpBaseUrl.href, "http://127.0.0.1:3790/");
+        assert.equal(attached.bootstrap.desktopBootstrapSecret, secret);
+
+        for (const invalidRuntime of [
+          { ...runtime, harnessHeadless: undefined },
+          { ...runtime, host: "0.0.0.0" },
+          { ...runtime, origin: "http://192.0.2.50:3790" },
+          { ...runtime, harnessHeadlessStartTicks: "4567" },
+          { ...runtime, ownerId: "different-owner" },
+        ]) {
+          yield* fs.writeFileString(runtimePath, JSON.stringify(invalidRuntime));
+          assert.isTrue(Option.isNone(yield* readAttachment));
+        }
+      }),
+    ),
+  );
+});
+
+describe("DesktopHomeOwner.awaitStartupHomeAvailability", () => {
   it.effect("waits for a shutting-down owner to release the lock, then gives up", () =>
     withTempHome((userdata) =>
       Effect.gen(function* () {
-        assert.isTrue(yield* DesktopHomeOwner.awaitHomeOwnershipRelease());
+        assert.deepEqual(yield* DesktopHomeOwner.awaitStartupHomeAvailability(), { _tag: "Free" });
 
         const lock = new NodeSqlite.DatabaseSync(`${userdata}/server-owner.sqlite`);
         lock.exec("BEGIN EXCLUSIVE;");
-        const released = yield* Effect.forkChild(DesktopHomeOwner.awaitHomeOwnershipRelease());
+        const released = yield* Effect.forkChild(DesktopHomeOwner.awaitStartupHomeAvailability());
         yield* TestClock.adjust("5 seconds");
         lock.close();
         yield* TestClock.adjust("1 second");
-        assert.isTrue(yield* Fiber.join(released));
+        assert.deepEqual(yield* Fiber.join(released), { _tag: "Free" });
 
         const held = new NodeSqlite.DatabaseSync(`${userdata}/server-owner.sqlite`);
         held.exec("BEGIN EXCLUSIVE;");
-        const owned = yield* Effect.forkChild(DesktopHomeOwner.awaitHomeOwnershipRelease());
+        const owned = yield* Effect.forkChild(DesktopHomeOwner.awaitStartupHomeAvailability());
         yield* TestClock.adjust("1 minute");
-        assert.isFalse(yield* Fiber.join(owned));
+        assert.deepEqual(yield* Fiber.join(owned), { _tag: "Owned" });
         held.close();
       }),
     ),

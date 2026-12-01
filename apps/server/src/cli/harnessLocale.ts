@@ -31,8 +31,8 @@ export function reportHarnessError(error: unknown, language: HarnessLanguage) {
     return Console.error(
       cliText(
         language,
-        "Không tìm thấy dự án. Hãy thêm dự án trong Harness hoặc truyền --project.",
-        "Project not found. Add it in Harness or pass --project.",
+        "Không tìm thấy dự án. Hãy vào một repo Git hoặc dùng --project để chọn dự án.",
+        "Project not found. Change to a Git repository or select a project with --project.",
       ),
     );
   }
