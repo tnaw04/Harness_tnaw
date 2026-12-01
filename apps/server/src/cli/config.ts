@@ -268,6 +268,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     readonly startupPresentation?: ServerConfig.StartupPresentation;
     readonly forceAutoBootstrapProjectFromCwd?: boolean;
     readonly rejectRunningServer?: boolean;
+    readonly harnessHeadless?: true;
     readonly selectAutomaticPort?: (
       preferred: number,
     ) => Effect.Effect<number, NetService.NetError | CliError.UserError>;
@@ -293,7 +294,10 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     tailscaleServePort: flags.tailscaleServePort ?? Option.none(),
     lan: flags.lan ?? Option.none(),
   } satisfies CliServerFlags;
-  const bootstrapFd = Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd;
+  const harnessHeadless = options?.harnessHeadless === true;
+  const bootstrapFd = harnessHeadless
+    ? undefined
+    : (Option.getOrUndefined(normalizedFlags.bootstrapFd) ?? env.bootstrapFd);
   const bootstrapEnvelope =
     bootstrapFd !== undefined
       ? yield* readBootstrapEnvelope(DesktopBackendBootstrap, bootstrapFd)
@@ -309,26 +313,30 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     () => "web",
   );
 
-  const port = yield* Option.match(
-    resolveOptionPrecedence(
-      normalizedFlags.port,
-      Option.fromUndefinedOr(env.port),
-      Option.fromUndefinedOr(bootstrap?.port),
-    ),
-    {
-      onSome: (value) => Effect.succeed(value),
-      onNone: () => {
-        if (mode === "desktop") {
-          return Effect.succeed(ServerConfig.DEFAULT_PORT);
-        }
-        return selectAutomaticPort(ServerConfig.DEFAULT_PORT);
-      },
-    },
-  );
-  const devUrl = Option.getOrElse(
-    resolveOptionPrecedence(normalizedFlags.devUrl, Option.fromUndefinedOr(env.devUrl)),
-    () => undefined,
-  );
+  const port = harnessHeadless
+    ? yield* selectAutomaticPort(ServerConfig.DEFAULT_PORT)
+    : yield* Option.match(
+        resolveOptionPrecedence(
+          normalizedFlags.port,
+          Option.fromUndefinedOr(env.port),
+          Option.fromUndefinedOr(bootstrap?.port),
+        ),
+        {
+          onSome: (value) => Effect.succeed(value),
+          onNone: () => {
+            if (mode === "desktop") {
+              return Effect.succeed(ServerConfig.DEFAULT_PORT);
+            }
+            return selectAutomaticPort(ServerConfig.DEFAULT_PORT);
+          },
+        },
+      );
+  const devUrl = harnessHeadless
+    ? undefined
+    : Option.getOrElse(
+        resolveOptionPrecedence(normalizedFlags.devUrl, Option.fromUndefinedOr(env.devUrl)),
+        () => undefined,
+      );
   const devAuthToken =
     mode === "web" && devUrl !== undefined ? yield* DevAuthTokenConfig : undefined;
   const explicitBaseDir = resolveOptionPrecedence(
@@ -409,14 +417,16 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ),
     () => Boolean(devUrl),
   );
-  const tailscaleServeEnabled = Option.getOrElse(
-    resolveOptionPrecedence(
-      normalizedFlags.tailscaleServeEnabled,
-      Option.fromUndefinedOr(env.tailscaleServeEnabled),
-      Option.fromUndefinedOr(bootstrap?.tailscaleServeEnabled),
-    ),
-    () => false,
-  );
+  const tailscaleServeEnabled =
+    !harnessHeadless &&
+    Option.getOrElse(
+      resolveOptionPrecedence(
+        normalizedFlags.tailscaleServeEnabled,
+        Option.fromUndefinedOr(env.tailscaleServeEnabled),
+        Option.fromUndefinedOr(bootstrap?.tailscaleServeEnabled),
+      ),
+      () => false,
+    );
   const tailscaleServePort = Option.getOrElse(
     resolveOptionPrecedence(
       normalizedFlags.tailscaleServePort,
@@ -518,6 +528,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     devAllowedOrigins: env.devAllowedOrigins,
     noBrowser,
     startupPresentation,
+    ...(harnessHeadless ? { harnessHeadless: true } : {}),
     desktopBootstrapToken,
     ...(desktopBootstrapSecret === undefined ? {} : { desktopBootstrapSecret }),
     ...(shellEnvironmentPrepared === undefined ? {} : { shellEnvironmentPrepared }),

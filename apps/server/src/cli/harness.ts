@@ -21,6 +21,7 @@ import { runHarnessChat, watchHarnessRun } from "./harnessChat.ts";
 import { harnessForgeCommands } from "./harnessForge.ts";
 import { cliText, reportHarnessError, type HarnessLanguage } from "./harnessLocale.ts";
 import { withHarnessRpc } from "./harnessRpc.ts";
+import { ensureHarnessServer, harnessServerCommand } from "./harnessServer.ts";
 import {
   decodeThreadId,
   finishRun,
@@ -178,7 +179,8 @@ export const harnessCli = Command.make("harness", {
       const resume = Option.isSome(flags.resume)
         ? yield* decodeThreadId(flags.resume.value)
         : undefined;
-      yield* withThreadTools(flags, (tools) =>
+      const sessionFlags = yield* ensureHarnessServer(flags);
+      yield* withThreadTools(sessionFlags, (tools) =>
         Effect.gen(function* () {
           const send = (message: string, threadId: ThreadId | undefined) =>
             threadId === undefined
@@ -198,7 +200,7 @@ export const harnessCli = Command.make("harness", {
                   OrchestratorMcpThreadSendResult,
                 );
           if (Option.isNone(flags.print)) {
-            return yield* withHarnessRpc(flags, (rpc) =>
+            return yield* withHarnessRpc(sessionFlags, (rpc) =>
               runHarnessChat(rpc, { language: flags.lang, resume, send }),
             );
           }
@@ -218,14 +220,14 @@ export const harnessCli = Command.make("harness", {
           yield* Console.error(
             cliText(flags.lang, `Phiên ${thread.threadId}`, `Thread ${thread.threadId}`),
           );
-          return yield* withHarnessRpc(flags, (rpc) =>
+          return yield* withHarnessRpc(sessionFlags, (rpc) =>
             watchHarnessRun(rpc, { ...turn, language: flags.lang }),
           );
         }),
       );
     }).pipe(Effect.tapError((error) => reportHarnessError(error, flags.lang))),
   ),
-  Command.withSubcommands(harnessForgeCommands),
+  Command.withSubcommands([...harnessForgeCommands, harnessServerCommand]),
 );
 
 export function runHarnessCli(args: ReadonlyArray<string>) {

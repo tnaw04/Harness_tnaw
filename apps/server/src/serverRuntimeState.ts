@@ -21,6 +21,8 @@ export const PersistedServerRuntimeState = Schema.Struct({
   devUrl: Schema.optional(Schema.String),
   startedAt: Schema.String,
   serviceManaged: Schema.optional(Schema.Boolean),
+  harnessHeadless: Schema.optional(Schema.Literal(true)),
+  harnessHeadlessStartTicks: Schema.optional(Schema.String),
   serverVersion: Schema.optional(Schema.String),
   // The managed policy this server loaded at startup, null for none; absent from older servers.
   managedPolicy: Schema.optional(
@@ -68,6 +70,8 @@ export const makePersistedServerRuntimeState = (input: {
   >;
   readonly port: number;
   readonly serviceManaged?: boolean;
+  readonly harnessHeadless?: true;
+  readonly harnessHeadlessStartTicks?: string;
   readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
 }): Effect.Effect<PersistedServerRuntimeState> =>
   Effect.map(DateTime.now, (now) => ({
@@ -80,6 +84,10 @@ export const makePersistedServerRuntimeState = (input: {
     ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
     startedAt: DateTime.formatIso(now),
     ...(input.serviceManaged ? { serviceManaged: true } : {}),
+    ...(input.harnessHeadless ? { harnessHeadless: true } : {}),
+    ...(input.harnessHeadlessStartTicks
+      ? { harnessHeadlessStartTicks: input.harnessHeadlessStartTicks }
+      : {}),
     serverVersion: packageJson.version,
     ...(input.managedPolicy === undefined ? {} : { managedPolicy: input.managedPolicy }),
   }));
@@ -138,6 +146,20 @@ export const isProcessAlive = (pid: number): boolean => {
     return error instanceof Error && "code" in error && error.code === "EPERM";
   }
 };
+
+export const linuxProcessStartTicks = Effect.fn("serverRuntimeState.linuxProcessStartTicks")(
+  function* (pid: number) {
+    const fs = yield* FileSystem.FileSystem;
+    const stat = yield* fs.readFileString(`/proc/${pid}/stat`).pipe(Effect.orElseSucceed(() => ""));
+    if (stat.length === 0) return undefined;
+    // The command in parentheses can contain spaces and closing parentheses. Start time is field 22.
+    const fields = stat
+      .slice(stat.lastIndexOf(")") + 2)
+      .trim()
+      .split(/\s+/);
+    return fields[0] === "Z" ? undefined : fields[19];
+  },
+);
 
 export const readPersistedServerRuntimeState = Effect.fn(
   "serverRuntimeState.readPersistedServerRuntimeState",

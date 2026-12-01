@@ -22,8 +22,8 @@ export function reportHarnessError(error: unknown, language: HarnessLanguage) {
     return Console.error(
       cliText(
         language,
-        `Chưa thấy server Harness ở ${error.baseDir}. Mở app Harness rồi chạy lại.`,
-        `No Harness server is running at ${error.baseDir}. Open the Harness app, then retry.`,
+        `Server Harness ở ${error.baseDir} đã dừng. Chạy lại lệnh để kết nối.`,
+        `The Harness server at ${error.baseDir} has stopped. Run the command again to reconnect.`,
       ),
     );
   }

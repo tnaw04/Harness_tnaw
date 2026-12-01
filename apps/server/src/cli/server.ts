@@ -12,7 +12,12 @@ import { awaitLauncherLoss } from "../launcherWatch.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
-import { type CliServerFlags, resolveServerConfig, sharedServerCommandFlags } from "./config.ts";
+import {
+  type CliServerFlags,
+  projectLocationFlags,
+  resolveServerConfig,
+  sharedServerCommandFlags,
+} from "./config.ts";
 
 const encodeCommand = Schema.encodeEffect(Schema.fromJsonString(Schema.String));
 
@@ -22,6 +27,7 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
     readonly startupPresentation?: ServerConfig.StartupPresentation;
     readonly forceAutoBootstrapProjectFromCwd?: boolean;
     readonly rejectRunningServer?: boolean;
+    readonly harnessHeadless?: true;
   },
 ) {
   // Before config resolution, which claims a port and creates directories.
@@ -94,6 +100,30 @@ export const serveCommand = Command.make("serve", serveCommandFlags).pipe(
         startupPresentation: "headless",
         forceAutoBootstrapProjectFromCwd: false,
       },
+    ),
+  ),
+);
+
+export const harnessServeCommand = Command.make("__harness-server", projectLocationFlags).pipe(
+  Command.unlisted,
+  Command.withHandler(({ baseDir }) =>
+    runServerCommand(
+      {
+        baseDir,
+        mode: Option.some("desktop"),
+        host: Option.some("127.0.0.1"),
+        port: Option.none(),
+        cwd: Option.none(),
+        devUrl: Option.none(),
+        noBrowser: Option.some(true),
+        bootstrapFd: Option.none(),
+        autoBootstrapProjectFromCwd: Option.none(),
+        logWebSocketEvents: Option.none(),
+        tailscaleServeEnabled: Option.none(),
+        tailscaleServePort: Option.none(),
+        lan: Option.none(),
+      },
+      { forceAutoBootstrapProjectFromCwd: false, harnessHeadless: true },
     ),
   ),
 );

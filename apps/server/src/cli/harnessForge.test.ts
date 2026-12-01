@@ -36,6 +36,7 @@ import { vi } from "vite-plus/test";
 
 import { harnessForgeCommands } from "./harnessForge.ts";
 import * as HarnessRpc from "./harnessRpc.ts";
+import * as HarnessServer from "./harnessServer.ts";
 import * as ThreadCli from "./thread.ts";
 
 const projectId = ProjectId.make("forge-project");
@@ -152,6 +153,9 @@ function connect(snapshot = project, handlers: Partial<ForgeTestRpc> = {}) {
         ),
       ),
   };
+  const serverScope = vi
+    .spyOn(HarnessServer, "ensureHarnessServer")
+    .mockImplementation((flags) => Effect.succeed(flags));
   const threadScope = vi
     .spyOn(ThreadCli, "withThreadTools")
     .mockImplementation(
@@ -178,6 +182,7 @@ function connect(snapshot = project, handlers: Partial<ForgeTestRpc> = {}) {
   return {
     readProject,
     [Symbol.dispose]() {
+      serverScope.mockRestore();
       threadScope.mockRestore();
       forgeScope.mockRestore();
     },
