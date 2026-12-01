@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   OrchestratorMcpProviderCapability,
   OrchestratorMcpThreadSendResult,
+  WS_METHODS,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
@@ -40,29 +41,38 @@ const Capabilities = Schema.Struct({
   providers: Schema.Array(Schema.Struct({ providerInstanceId, driverKind, models })),
 });
 
-const resolveHarnessModel = Effect.fn("cli.harness.model")(function* (
+const resolveHarnessModel = Effect.fn("cli.harness.model")(function* <E, R>(
   tools: ThreadTools,
   provider: string | undefined,
   model: string | undefined,
   language: HarnessLanguage,
+  refresh: Effect.Effect<void, E, R>,
 ) {
-  if (provider === undefined && model === undefined) return undefined;
-  const { providers } = yield* tools.call(
-    "orchestrator_capabilities",
-    model === undefined ? {} : { search: model },
-    Capabilities,
-  );
-  const exact = providers.find(({ providerInstanceId }) => providerInstanceId === provider);
-  // The launch service validates an explicit model against this project's workspace snapshot.
-  if (exact && model !== undefined) return { instanceId: exact.providerInstanceId, model };
   const driver =
     provider === "agy" ? "antigravity" : provider === "claude" ? "claudeAgent" : provider;
-  const candidates = exact
-    ? [exact]
-    : providers.filter((entry) => provider === undefined || entry.driverKind === driver);
-  const matching = candidates.filter((entry) =>
-    model === undefined ? entry.models.length > 0 : entry.models.some(({ id }) => id === model),
-  );
+  const lookup = tools
+    .call("orchestrator_capabilities", model === undefined ? {} : { search: model }, Capabilities)
+    .pipe(
+      Effect.map(({ providers }) => {
+        const exact = providers.find(({ providerInstanceId }) => providerInstanceId === provider);
+        // The launch service validates an explicit model against the project workspace.
+        if (exact && model !== undefined) return [exact];
+        const candidates = exact
+          ? [exact]
+          : providers.filter((entry) => provider === undefined || entry.driverKind === driver);
+        return candidates.filter((entry) =>
+          model === undefined
+            ? entry.models.length > 0
+            : entry.models.some(({ id }) => id === model),
+        );
+      }),
+    );
+  let matching = yield* lookup;
+  if (matching.length === 0) {
+    yield* refresh;
+    matching = yield* lookup;
+  }
+  if (provider === undefined && model === undefined) return undefined;
   if (matching.length !== 1) {
     const requested = [provider, model].filter(Boolean).join(" / ");
     return yield* new ThreadUsageError({
@@ -114,7 +124,7 @@ const languageFlag = Flag.Literals("lang", ["vi", "en"]).pipe(
   Flag.withDefault("vi"),
 );
 const encodeThreadReceipt = Schema.encodeSync(Schema.fromJsonString(ThreadLaunchResult));
-const launchHarnessThread = Effect.fn("cli.harness.launch")(function* (
+const launchHarnessThread = Effect.fn("cli.harness.launch")(function* <E, R>(
   tools: ThreadTools,
   input: {
     project: string;
@@ -123,9 +133,16 @@ const launchHarnessThread = Effect.fn("cli.harness.launch")(function* (
     model?: string | undefined;
   },
   language: HarnessLanguage,
+  refresh: Effect.Effect<void, E, R>,
 ) {
   const project = yield* resolveHarnessProject(tools, input.project);
-  const modelSelection = yield* resolveHarnessModel(tools, input.provider, input.model, language);
+  const modelSelection = yield* resolveHarnessModel(
+    tools,
+    input.provider,
+    input.model,
+    language,
+    refresh,
+  );
   return yield* tools.call(
     "t3_thread_launch",
     {
@@ -182,6 +199,9 @@ export const harnessCli = Command.make("harness", {
       const sessionFlags = yield* ensureHarnessServer(flags);
       yield* withThreadTools(sessionFlags, (tools) =>
         Effect.gen(function* () {
+          const refresh = withHarnessRpc(sessionFlags, (rpc) =>
+            rpc[WS_METHODS.serverRefreshProviders]({}).pipe(Effect.asVoid),
+          ).pipe(Effect.timeoutOption("20 seconds"), Effect.asVoid);
           const send = (message: string, threadId: ThreadId | undefined) =>
             threadId === undefined
               ? launchHarnessThread(
@@ -193,6 +213,7 @@ export const harnessCli = Command.make("harness", {
                     model: Option.getOrUndefined(flags.model),
                   },
                   flags.lang,
+                  refresh,
                 )
               : tools.call(
                   "t3_thread_send",
