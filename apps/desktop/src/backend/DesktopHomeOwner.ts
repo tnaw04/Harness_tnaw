@@ -1,8 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Probes the server's native SQLite ownership lock.
 import * as NodeSqlite from "node:sqlite";
 
-import { HARNESS_DESKTOP_BOOTSTRAP_SECRET_NAME } from "@t3tools/shared/desktopBootstrapToken";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,20 +11,12 @@ import { msg } from "gt-i18n";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { m } from "../i18n/messages.ts";
-import {
-  BACKEND_QUIT_STOP_TIMEOUT,
-  type DesktopBackendAttachedConfig,
-} from "./DesktopBackendManager.ts";
+import { BACKEND_QUIT_STOP_TIMEOUT } from "./DesktopBackendManager.ts";
 
 // The fields of the server's `server-runtime.json` that identify the owner of a T3 home.
 const HomeOwnerRuntimeState = Schema.Struct({
   pid: Schema.Int,
   port: Schema.Int,
-  ownerId: Schema.optional(Schema.String),
-  host: Schema.optional(Schema.String),
-  origin: Schema.optional(Schema.String),
-  harnessHeadless: Schema.optional(Schema.Literal(true)),
-  harnessHeadlessStartTicks: Schema.optional(Schema.String),
   serviceManaged: Schema.optional(Schema.Boolean),
   serverVersion: Schema.optional(Schema.String),
 });
@@ -74,6 +64,20 @@ const isHomeOwnershipLocked = Effect.fn("DesktopHomeOwner.isHomeOwnershipLocked"
 const HOME_OWNERSHIP_RELEASE_GRACE = Duration.sum(BACKEND_QUIT_STOP_TIMEOUT, Duration.seconds(3));
 const HOME_OWNERSHIP_RELEASE_POLL_INTERVAL = Duration.millis(250);
 
+/** Whether the ownership lock is free, or frees within the grace a shutting-down server needs. */
+export const awaitHomeOwnershipRelease = Effect.fn("DesktopHomeOwner.awaitHomeOwnershipRelease")(
+  function* () {
+    while (yield* isHomeOwnershipLocked()) {
+      yield* Effect.sleep(HOME_OWNERSHIP_RELEASE_POLL_INTERVAL);
+    }
+    return true;
+  },
+  Effect.timeoutOrElse({
+    duration: HOME_OWNERSHIP_RELEASE_GRACE,
+    orElse: () => Effect.succeed(false),
+  }),
+);
+
 /** The live server recorded as owning the desktop's T3 home. Only call once the ownership lock is known held: a live PID alone may be reused. */
 export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")(function* () {
   const fs = yield* FileSystem.FileSystem;
@@ -86,62 +90,6 @@ export const readLiveHomeOwner = Effect.fn("DesktopHomeOwner.readLiveHomeOwner")
     Option.filter((owner) => isProcessAlive(owner.pid)),
   );
 });
-
-export const readHarnessHeadlessAttachment = Effect.fn("DesktopHomeOwner.readHarnessHeadlessAttachment")(
-  function* () {
-    const { platform, stateDir } = yield* DesktopEnvironment.DesktopEnvironment;
-    if (platform !== "linux") return Option.none<DesktopBackendAttachedConfig>();
-
-    const recorded = yield* readLiveHomeOwner();
-    if (Option.isNone(recorded)) return Option.none<DesktopBackendAttachedConfig>();
-    const { ownerId, host, origin, port, pid, harnessHeadless, harnessHeadlessStartTicks } = recorded.value;
-    if (
-      harnessHeadless !== true ||
-      !ownerId ||
-      host !== "127.0.0.1" ||
-      port < 1 ||
-      port > 65535 ||
-      origin !== `http://127.0.0.1:${port}` ||
-      harnessHeadlessStartTicks === undefined ||
-      (yield* HostProcess.linuxProcessStartTicks(pid)) !== harnessHeadlessStartTicks ||
-      !(yield* isHomeOwnershipLocked())
-    ) {
-      return Option.none<DesktopBackendAttachedConfig>();
-    }
-
-    const path = yield* Path.Path;
-    const fs = yield* FileSystem.FileSystem;
-    const raw = yield* fs
-      .readFileString(path.join(stateDir, "secrets", `${HARNESS_DESKTOP_BOOTSTRAP_SECRET_NAME}.bin`))
-      .pipe(Effect.orElseSucceed(() => ""));
-    const prefix = `${ownerId}:`;
-    if (!raw.startsWith(prefix)) return Option.none<DesktopBackendAttachedConfig>();
-    const secret = raw.slice(prefix.length);
-    if (!/^[a-f0-9]{64}$/.test(secret)) return Option.none<DesktopBackendAttachedConfig>();
-
-    return Option.some({
-      attachedPid: pid,
-      httpBaseUrl: new URL(origin),
-      bootstrap: { desktopBootstrapToken: "", desktopBootstrapSecret: secret },
-      preflightFailure: Option.none(),
-    } satisfies DesktopBackendAttachedConfig);
-  },
-);
-
-export const awaitStartupHomeAvailability = Effect.fn("DesktopHomeOwner.awaitStartupHomeAvailability")(
-  function* () {
-    while (yield* isHomeOwnershipLocked()) {
-      const attachment = yield* readHarnessHeadlessAttachment();
-      if (Option.isSome(attachment)) return { _tag: "Attach", port: Number(attachment.value.httpBaseUrl.port || "80") } as const;
-      yield* Effect.sleep(HOME_OWNERSHIP_RELEASE_POLL_INTERVAL);
-    }
-    return { _tag: "Free" } as const;
-  },
-  Effect.timeoutOrElse({
-    duration: HOME_OWNERSHIP_RELEASE_GRACE,
-    orElse: () => Effect.succeed({ _tag: "Owned" } as const),
-  }),
-);
 
 export const homeOwnedMessage = (owner: Option.Option<HomeOwner>): string =>
   Option.match(owner, {
