@@ -1,0 +1,8 @@
+#!/bin/sh
+# Written by Harness_tnaw: runs the standalone Harness CLI.
+set -eu
+
+launcher=$(realpath -e -- "$0")
+runtime=${launcher%/*}/harness-runtime
+export T3CODE_CLI_PATH="$runtime"
+exec "$runtime" __harness "$@"

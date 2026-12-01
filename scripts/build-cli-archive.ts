@@ -90,6 +90,15 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
   }
 }
 
+class CliArchiveHarnessTargetError extends Schema.TaggedError<
+  CliArchiveHarnessTargetError,
+  { readonly brand: unique symbol }
+>()("CliArchiveHarnessTargetError", { target: Schema.String }) {
+  override get message(): string {
+    return `The Harness archive requires a Linux build host matching the target architecture (${this.target}).`;
+  }
+}
+
 export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch): string {
   const nodePlatform = platform === "mac" ? "darwin" : platform === "win" ? "win32" : "linux";
   return `${nodePlatform}-${arch}`;
@@ -587,6 +596,7 @@ const signWindowsExecutable = Effect.fn("signWindowsExecutable")(function* (
 const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly platform: BuildPlatform;
   readonly arch: BuildArch;
+  readonly harness: boolean;
   readonly version: string;
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
@@ -596,7 +606,8 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
   const serverDir = path.join(repoRoot, "apps/server");
-  const executableName = input.platform === "win" ? "t3.exe" : "t3";
+  const builtExecutableName = input.platform === "win" ? "t3.exe" : "t3";
+  const executableName = input.harness ? "harness-runtime" : builtExecutableName;
   // tsdown suffixes cross-built executables; prefer the exact target over the plain host build.
   const targetKey = `${input.platform === "mac" ? "darwin" : input.platform}-${input.arch}`;
   const targetExecutable = path.join(
@@ -607,10 +618,13 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   // The unsuffixed executable is valid only for the host platform and architecture.
   const hostPlatform = yield* HostProcess.Platform;
   const hostKey = `${hostPlatform === "win32" ? "win" : hostPlatform}-${yield* HostProcess.Architecture}`;
+  if (input.harness && (input.platform !== "linux" || targetKey !== hostKey)) {
+    return yield* new CliArchiveHarnessTargetError({ target: targetKey });
+  }
   const builtExecutable = (yield* fs.exists(targetExecutable))
     ? targetExecutable
     : targetKey === hostKey
-      ? path.join(serverDir, "dist-exe", executableName)
+      ? path.join(serverDir, "dist-exe", builtExecutableName)
       : targetExecutable;
   const webClient = path.join(serverDir, "dist/client");
   const resourceMonitorDir = Option.getOrElse(input.resourceMonitorDir, () =>
@@ -627,7 +641,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     "Build the resource monitor or pass --resource-monitor-dir.",
   );
 
-  const stem = cliArchiveStem(input.version, input.platform, input.arch);
+  const stem = input.harness
+    ? `harness-${input.version}-${targetKey}`
+    : cliArchiveStem(input.version, input.platform, input.arch);
   const stageRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-archive-" });
   const contentDir = path.join(stageRoot, stem);
   yield* fs.makeDirectory(contentDir, { recursive: true });
@@ -643,6 +659,15 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
     arch: input.arch,
     version: input.version,
   });
+
+  if (input.harness) {
+    for (const file of ["harness", "install.sh"]) {
+      const target = path.join(contentDir, file);
+      yield* fs.copyFile(path.join(repoRoot, "packaging/linux-cli", file), target);
+      yield* fs.chmod(target, 0o755);
+    }
+    yield* fs.copyFile(path.join(repoRoot, "LICENSE"), path.join(contentDir, "LICENSE"));
+  }
 
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
@@ -673,7 +698,9 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   yield* fs.makeDirectory(input.outputDir, { recursive: true });
   const archivePath = path.join(
     input.outputDir,
-    cliArchiveFileName(input.version, input.platform, input.arch),
+    input.harness
+      ? `${stem}.tar.gz`
+      : cliArchiveFileName(input.version, input.platform, input.arch),
   );
   yield* fs.remove(archivePath, { force: true });
   if (input.platform === "win" && hostPlatform !== "win32") {
@@ -715,6 +742,10 @@ const command = Command.make(
   {
     platform: Flag.Literals("platform", BuildPlatform.literals),
     arch: Flag.Literals("arch", BuildArch.literals),
+    harness: Flag.Boolean("harness").pipe(
+      Flag.withDescription("Package the standalone Harness CLI for the Linux build host."),
+      Flag.withDefault(false),
+    ),
     version: Flag.String("version").pipe(
       Flag.withDescription("Release version for the archive name."),
     ),
@@ -734,7 +765,7 @@ const command = Command.make(
   },
   (input) => buildCliArchive(input).pipe(Effect.scoped),
 ).pipe(
-  Command.withDescription("Package the t3 single-executable into a per-platform archive."),
+  Command.withDescription("Package the t3 single-executable or the standalone Linux Harness CLI."),
   Command.withSubcommands([
     Command.make(
       "await-notarization",

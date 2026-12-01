@@ -59,6 +59,25 @@ the version.
   - nightly releases are aliased to the `nightly` hosted app channel
 - Signing is optional and auto-detected per platform from secrets.
 
+## Build the standalone Harness CLI on Linux
+
+Use the workspace's pinned Node and Vite+ versions on an Ubuntu build host matching the target architecture. Install `libatomic1`, `patchelf`, and the Rust toolchain for the build. The archive includes the Node runtime, native packages, resource monitor, and web client.
+
+```bash
+vp run --filter t3 build
+node apps/server/scripts/cli.ts build-exe
+vp run build:resource-monitor
+monitor=$(mktemp -d)
+install -m 755 native/resource-monitor/target/release/t3-resource-monitor "$monitor/"
+version=$(node -p 'require("./apps/server/package.json").version')
+node scripts/build-cli-archive.ts --harness --platform linux --arch x64 \
+  --version "$version" --resource-monitor-dir "$monitor" --output-dir release/harness-cli
+rm -- "$monitor/t3-resource-monitor"
+rmdir -- "$monitor"
+```
+
+On an arm64 host, pass `--arch arm64`. See [installing and running Harness](../user/linux-harness.md#điều-khiển-harness-từ-terminal).
+
 ## Pull request macOS previews
 
 Labeling a PR `preview:mac` publishes a signed, notarized Apple Silicon DMG with T3 Connect enabled

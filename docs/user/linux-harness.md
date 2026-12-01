@@ -37,23 +37,43 @@ Mở URL ghép nối được in trong terminal. URL này chứa mã đăng nh�
 
 ## Điều khiển Harness từ terminal
 
-AppImage tạo launcher tại `${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/bin/harness` khi mở lần đầu. Để dùng lệnh `harness` từ mọi thư mục, thêm liên kết vào thư mục lệnh của anh.
+Giải nén gói `harness-<phiên-bản>-linux-<kiến-trúc>.tar.gz` rồi chạy `install.sh` trong thư mục vừa giải nén. Thay đường dẫn dưới đây bằng tên gói của anh.
 
 ```bash
-mkdir -p "$HOME/.local/bin"
-ln -sT -- "${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/bin/harness" "$HOME/.local/bin/harness"
+archive=./harness-0.1.10-linux-x64.tar.gz
+tar -xzf "$archive"
+"./$(basename "$archive" .tar.gz)/install.sh"
+export PATH="$PATH:$HOME/.local/bin"
 ```
 
-Mở Harness rồi chạy lệnh trong một dự án đã thêm vào app. Anh có thể dùng `--project` để chọn dự án khác bằng ID hoặc đường dẫn. Launcher dùng thư mục dữ liệu của bản cài, và `--base-dir` cho phép kết nối một thư mục dữ liệu khác đang chạy.
+Gói CLI có sẵn runtime. Chạy `harness` trong một repo Git để bắt đầu, kể cả từ thư mục con. Lệnh tự mở backend khi cần và đăng ký dự án theo thư mục gốc của repo. `--project` chọn một dự án theo ID hoặc đường dẫn.
+
+CLI và Desktop dùng dữ liệu tại `${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw` theo mặc định. Chọn hồ sơ khác bằng `T3CODE_HOME` hoặc `--base-dir` trên CLI. Nếu dùng hồ sơ riêng, khởi động Desktop với `T3CODE_HOME` trỏ đến cùng thư mục để mở các phiên từ CLI.
 
 ```bash
 harness
 harness -p "Tóm tắt thay đổi trong repo" --provider codex
 harness --resume <id-phien>
 harness -p "Kiểm tra README" --lang en --json
+harness server status
+harness server stop
 ```
 
-Dùng `--provider` để chọn kết nối đã cấu hình, gồm Codex, Claude và Antigravity. Thêm `--model` để chọn model cụ thể. Nếu có nhiều kết nối cùng CLI, dùng ID kết nối. Trong chat, `/watch` theo dõi lượt đang chạy và `/exit` thoát terminal. Thoát terminal giữ phiên và công việc của agent trong app. Khi agent hỏi hoặc xin quyền, các lựa chọn xuất hiện tại mục tương tác.
+Trên hồ sơ CLI mới, anh có thể kết nối Codex đã đăng nhập bằng cách thêm cấu hình dưới đây vào `userdata/settings.json` trong thư mục dữ liệu Harness. Nếu file đã có nội dung, gộp mục `codex` vào `providerInstances` đang có. Đặt `binaryPath` thành đường dẫn tuyệt đối từ `command -v codex` nếu backend không tìm thấy lệnh trong `PATH`.
+
+```json
+{
+  "providerInstances": {
+    "codex": {
+      "driver": "codex",
+      "enabled": true,
+      "config": { "setupMode": "existing", "binaryPath": "codex" }
+    }
+  }
+}
+```
+
+Dùng `--provider` để chọn kết nối đã cấu hình, gồm Codex, Claude và Antigravity. Thêm `--model` để chọn model cụ thể. Nếu có nhiều kết nối cùng CLI, dùng ID kết nối. Trong chat, `/watch` theo dõi lượt đang chạy và `/exit` thoát terminal. Backend giữ phiên và công việc của agent khi đóng terminal. `harness server stop` dừng backend do CLI khởi động. Khi agent hỏi hoặc xin quyền, các lựa chọn xuất hiện tại mục tương tác.
 
 ```bash
 harness team list
