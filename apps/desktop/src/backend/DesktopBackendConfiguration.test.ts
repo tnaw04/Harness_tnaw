@@ -267,7 +267,7 @@ describe("DesktopBackendConfiguration", () => {
           ).pipe(Effect.provide(NodeCrypto.layerMac)),
         );
         assert.equal(
-          yield* configuration.currentBootstrapToken,
+          yield* configuration.currentBootstrapToken(first.bootstrap.desktopBootstrapSecret ?? ""),
           first.bootstrap.desktopBootstrapToken,
         );
       }),

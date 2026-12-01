@@ -14,7 +14,6 @@ import { Command, Flag } from "effect/cli";
 import { deriveServerPaths } from "../config.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import {
-  linuxProcessStartTicks,
   readLiveServerRuntimeState,
   type PersistedServerRuntimeState,
 } from "../serverRuntimeState.ts";
@@ -45,7 +44,7 @@ const isHarnessProcess = Effect.fn("cli.harness.isOwnedProcess")(function* (
 ) {
   if (state.harnessHeadless !== true || !state.ownerId || !state.harnessHeadlessStartTicks)
     return false;
-  return (yield* linuxProcessStartTicks(state.pid)) === state.harnessHeadlessStartTicks;
+  return (yield* HostProcess.linuxProcessStartTicks(state.pid)) === state.harnessHeadlessStartTicks;
 });
 
 const readHarnessRuntime = Effect.fn("cli.harness.readRuntime")(function* (statePath: string) {

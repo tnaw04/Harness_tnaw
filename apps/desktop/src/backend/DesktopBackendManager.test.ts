@@ -68,6 +68,17 @@ const baseConfig: DesktopBackendManager.DesktopBackendStartConfig = {
   preflightFailure: Option.none(),
 };
 
+const attachedConfig: DesktopBackendManager.DesktopBackendAttachedConfig = {
+  attachedPid: 3790,
+  httpBaseUrl: new URL("http://127.0.0.1:3791"),
+  bootstrap: {
+    port: 3791,
+    desktopBootstrapToken: "",
+    desktopBootstrapSecret: "external-secret",
+  },
+  preflightFailure: Option.none(),
+};
+
 const configWithObservability: DesktopBackendBootstrapValue = {
   ...baseConfig.bootstrap,
   tailscaleServeEnabled: true,
@@ -137,6 +148,10 @@ interface MakeInstanceInput {
     failure: DesktopBackendManager.PreflightFailure,
   ) => Effect.Effect<boolean>;
   readonly config?: DesktopBackendManager.DesktopBackendStartConfig;
+  readonly resolveAttachment?: Effect.Effect<
+    Option.Option<DesktopBackendManager.DesktopBackendAttachedConfig>
+  >;
+  readonly awaitStateDirAvailability?: Effect.Effect<"Attach" | "Free" | "Owned">;
   readonly configResolve?: Effect.Effect<
     DesktopBackendManager.DesktopBackendStartConfig,
     PlatformError.PlatformError
@@ -188,6 +203,10 @@ function makeTestInstance(input: MakeInstanceInput) {
     id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
     label: Effect.succeed("Windows"),
     configResolve: input.configResolve ?? Effect.succeed(input.config ?? baseConfig),
+    ...(input.resolveAttachment ? { resolveAttachment: input.resolveAttachment } : {}),
+    ...(input.awaitStateDirAvailability
+      ? { awaitStateDirAvailability: input.awaitStateDirAvailability }
+      : {}),
     ...(input.onReady ? { onReady: () => input.onReady! } : {}),
     ...(input.onShutdown ? { onShutdown: () => input.onShutdown! } : {}),
     ...(input.onStateDirOwned ? { onStateDirOwned: () => input.onStateDirOwned! } : {}),
@@ -199,6 +218,66 @@ function makeTestInstance(input: MakeInstanceInput) {
 }
 
 describe("DesktopBackendManager", () => {
+  it.effect("attaches to an existing backend without acquiring a child process", () =>
+    Effect.gen(function* () {
+      const instance = yield* makeTestInstance({
+        resolveAttachment: Effect.succeedSome(attachedConfig),
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.die("attempted to launch an attached backend")),
+        ),
+      });
+
+      yield* instance.start;
+      assert.isTrue(yield* instance.waitForReady(Duration.zero));
+      assert.deepEqual((yield* instance.snapshot).activePid, Option.some(3790));
+
+      yield* instance.stop();
+      assert.isFalse((yield* instance.snapshot).ready);
+      assert.isTrue(Option.isNone((yield* instance.snapshot).activePid));
+      assert.isTrue(Option.isNone(yield* instance.currentConfig));
+    }),
+  );
+
+  it.effect("revalidates an attachment when asked to start again", () =>
+    Effect.gen(function* () {
+      const recorded = yield* Ref.make<
+        Option.Option<DesktopBackendManager.DesktopBackendAttachedConfig>
+      >(Option.some(attachedConfig));
+      const instance = yield* makeTestInstance({
+        resolveAttachment: Ref.get(recorded),
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() => Effect.die("attempted to launch an attached backend")),
+        ),
+      });
+      yield* instance.start;
+
+      yield* Ref.set(
+        recorded,
+        Option.some({
+          ...attachedConfig,
+          attachedPid: 4140,
+          httpBaseUrl: new URL("http://127.0.0.1:4141"),
+          bootstrap: {
+            ...attachedConfig.bootstrap,
+            port: 4141,
+            desktopBootstrapSecret: "new-secret",
+          },
+        }),
+      );
+      yield* instance.start;
+      const config = Option.getOrThrow(yield* instance.currentConfig);
+      assert.equal(config.httpBaseUrl.href, "http://127.0.0.1:4141/");
+      assert.equal(config.bootstrap.desktopBootstrapSecret, "new-secret");
+
+      yield* Ref.set(recorded, Option.none());
+      yield* instance.start;
+      assert.isFalse((yield* instance.snapshot).desiredRunning);
+      assert.isTrue(Option.isNone(yield* instance.currentConfig));
+    }),
+  );
+
   it.effect("notifies readiness waiters on HTTP readiness and stop without clock advancement", () =>
     Effect.gen(function* () {
       const probe = yield* Deferred.make<void>();
@@ -656,35 +735,107 @@ describe("DesktopBackendManager", () => {
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-  it.effect("reports state-directory ownership once without scheduling another backend", () =>
-    Effect.gen(function* () {
-      let startCount = 0;
-      const refused = yield* Deferred.make<void>();
-      const instance = yield* makeTestInstance({
-        spawnerLayer: Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() =>
-            Effect.sync(() => {
-              startCount += 1;
-              return makeProcess({
-                exitCode: Effect.succeed(
-                  ChildProcessSpawner.ExitCode(SERVER_EXIT_CODE_STATE_DIR_OWNED),
-                ),
-              });
-            }),
+  it.effect.each([
+    { availability: undefined, starts: 1 },
+    { availability: "Owned" as const, starts: 1 },
+    { availability: "Free" as const, starts: 2 },
+  ])(
+    "reports persistent state-directory refusal once after $starts starts, availability $availability",
+    ({ availability, starts }) =>
+      Effect.gen(function* () {
+        let startCount = 0;
+        const refused = yield* Deferred.make<void>();
+        const checking = yield* Deferred.make<void>();
+        const checked = yield* Deferred.make<void>();
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.sync(() => {
+                startCount += 1;
+                return makeProcess({
+                  exitCode: Effect.succeed(
+                    ChildProcessSpawner.ExitCode(SERVER_EXIT_CODE_STATE_DIR_OWNED),
+                  ),
+                });
+              }),
+            ),
           ),
-        ),
-        httpClientLayer: layerHttpClient(() => Effect.never),
-        onStateDirOwned: Deferred.succeed(refused, undefined).pipe(Effect.asVoid),
-      });
-      yield* instance.start;
-      yield* Deferred.await(refused);
-      const snapshot = yield* instance.snapshot;
-      assert.isFalse(snapshot.desiredRunning);
-      assert.isFalse(snapshot.restartScheduled);
-      yield* TestClock.adjust(Duration.minutes(1));
-      assert.equal(startCount, 1);
-    }).pipe(Effect.provide(TestClock.layer())),
+          httpClientLayer: layerHttpClient(() => Effect.never),
+          ...(availability
+            ? {
+                awaitStateDirAvailability: Deferred.succeed(checking, undefined).pipe(
+                  Effect.andThen(Deferred.await(checked)),
+                  Effect.as(availability),
+                ),
+              }
+            : {}),
+          onStateDirOwned: Deferred.succeed(refused, undefined).pipe(Effect.asVoid),
+        });
+        yield* instance.start;
+        if (availability) {
+          yield* Deferred.await(checking);
+          yield* Deferred.succeed(checked, undefined);
+        }
+        yield* TestClock.adjust(Duration.millis(500));
+        yield* Deferred.await(refused);
+        const snapshot = yield* instance.snapshot;
+        assert.isFalse(snapshot.desiredRunning);
+        assert.isFalse(snapshot.restartScheduled);
+        yield* TestClock.adjust(Duration.minutes(1));
+        assert.equal(startCount, starts);
+      }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+  it.effect(
+    "attaches when Harness publishes its runtime after the desktop child loses the lock",
+    () =>
+      Effect.gen(function* () {
+        let startCount = 0;
+        const refused = yield* Deferred.make<void>();
+        const waiting = yield* Deferred.make<void>();
+        const published = yield* Deferred.make<void>();
+        const instance = yield* makeTestInstance({
+          spawnerLayer: Layer.succeed(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.sync(() => {
+                startCount += 1;
+                return makeProcess({
+                  exitCode: Effect.succeed(
+                    ChildProcessSpawner.ExitCode(SERVER_EXIT_CODE_STATE_DIR_OWNED),
+                  ),
+                });
+              }),
+            ),
+          ),
+          httpClientLayer: layerHttpClient(() => Effect.never),
+          resolveAttachment: Deferred.isDone(published).pipe(
+            Effect.map((ready) => (ready ? Option.some(attachedConfig) : Option.none())),
+          ),
+          awaitStateDirAvailability: Deferred.succeed(waiting, undefined).pipe(
+            Effect.andThen(Deferred.await(published)),
+            Effect.as("Attach" as const),
+          ),
+          onStateDirOwned: Deferred.succeed(refused, undefined).pipe(Effect.asVoid),
+        });
+
+        yield* instance.start;
+        assert.equal(
+          yield* Effect.raceFirst(
+            Deferred.await(waiting).pipe(Effect.as("waiting")),
+            Deferred.await(refused).pipe(Effect.as("refused")),
+          ),
+          "waiting",
+        );
+        assert.isTrue((yield* instance.snapshot).desiredRunning);
+
+        yield* Deferred.succeed(published, undefined);
+        yield* TestClock.adjust(Duration.millis(500));
+        assert.isTrue(yield* instance.waitForReady(Duration.zero));
+        assert.deepEqual((yield* instance.snapshot).activePid, Option.some(3790));
+        assert.equal(startCount, 1);
+      }).pipe(Effect.provide(TestClock.layer())),
   );
 
   // A policy refusal is reported on the first exit, since retrying cannot fix it.

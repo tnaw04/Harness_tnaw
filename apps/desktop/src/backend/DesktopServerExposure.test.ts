@@ -237,6 +237,37 @@ describe("DesktopServerExposure", () => {
     ),
   );
 
+  it.effect("keeps an attached Harness backend local-only while saving exposure preferences", () =>
+    withHarness(
+      lanNetworkInterfaces,
+      Effect.gen(function* () {
+        const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
+        const settings = yield* DesktopAppSettings.DesktopAppSettings;
+        yield* settings.setServerExposureMode("network-accessible");
+        yield* settings.setTailscaleServe({ enabled: true, port: Option.none() });
+
+        const state = yield* serverExposure.configureFromSettings({ port: 4173, attached: true });
+        assert.equal(state.mode, "local-only");
+        assert.isFalse(state.tailscaleServeEnabled);
+        assert.isFalse((yield* serverExposure.setMode("local-only")).requiresRelaunch);
+        assert.isFalse((yield* serverExposure.setMode("network-accessible")).requiresRelaunch);
+        assert.isFalse(
+          (yield* serverExposure.setTailscaleServeEnabled({ enabled: false })).requiresRelaunch,
+        );
+        assert.isFalse(
+          (yield* serverExposure.setTailscaleServeEnabled({ enabled: true })).requiresRelaunch,
+        );
+        assert.deepEqual(
+          (yield* serverExposure.getAdvertisedEndpoints).map((endpoint) => endpoint.httpBaseUrl),
+          ["http://127.0.0.1:4173/"],
+        );
+        assert.equal((yield* settings.get).serverExposureMode, "network-accessible");
+        assert.isTrue((yield* settings.get).tailscaleServeEnabled);
+      }),
+      { T3CODE_DESKTOP_HTTPS_ENDPOINTS: "https://example.test" },
+    ),
+  );
+
   it.effect("persists network-accessible mode and updates backend binding state", () =>
     withHarness(
       lanNetworkInterfaces,

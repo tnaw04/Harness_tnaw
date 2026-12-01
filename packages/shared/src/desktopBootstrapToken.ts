@@ -2,6 +2,8 @@ import * as Mac from "effect/crypto/Mac";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 
+export const HARNESS_DESKTOP_BOOTSTRAP_SECRET_NAME = "harness-desktop-bootstrap";
+
 /** Accept previous/current windows for token lifetime and the next window for WSL clock lag. */
 export const DESKTOP_BOOTSTRAP_TOKEN_WINDOW_MS = 12 * 60 * 60 * 1000;
 

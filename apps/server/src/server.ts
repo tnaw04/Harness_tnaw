@@ -16,11 +16,14 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentHttpApi, type RepositoryIdentity } from "@t3tools/contracts";
+import { HARNESS_DESKTOP_BOOTSTRAP_SECRET_NAME } from "@t3tools/shared/desktopBootstrapToken";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -229,7 +232,7 @@ import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
 import * as ProjectionMaintenance from "./orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStoreV2 from "./orchestration-v2/ProjectionStore.ts";
-import { linuxProcessStartTicks, makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
+import { makePersistedServerRuntimeState } from "./serverRuntimeState.ts";
 import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./startupAccess.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
@@ -922,11 +925,41 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(ServerHttp.layerUnloggedSignedRequests),
 );
 
+const makeHarnessDesktopBootstrapSecret = Effect.fn("server.makeHarnessDesktopBootstrapSecret")(
+  function* (ownerId: string) {
+    const secrets = yield* ServerSecretStore.ServerSecretStore;
+    const random = yield* SecureRandom.SecureRandom;
+    const secret = Hex.encode(yield* random.randomBytes(32));
+    return yield* Effect.acquireRelease(
+      secrets
+        .set(
+          HARNESS_DESKTOP_BOOTSTRAP_SECRET_NAME,
+          new TextEncoder().encode(`${ownerId}:${secret}`),
+        )
+        .pipe(Effect.as(secret)),
+      () =>
+        secrets.remove(HARNESS_DESKTOP_BOOTSTRAP_SECRET_NAME).pipe(Effect.ignore({ log: true })),
+    );
+  },
+);
+
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
+    const startupConfig = yield* ServerConfig.ServerConfig;
     // Before anything opens the database: one server per T3 home.
-    const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
+    const ownership = yield* ServerOwnership.acquireServerOwnership(
+      startupConfig.serverRuntimeStatePath,
+    );
+    const config = startupConfig.harnessHeadless
+      ? {
+          ...startupConfig,
+          desktopBootstrapSecret: yield* makeHarnessDesktopBootstrapSecret(ownership.ownerId).pipe(
+            Effect.provide(
+              ServerSecretStore.layer.pipe(Layer.provide(ServerConfig.layer(startupConfig))),
+            ),
+          ),
+        }
+      : startupConfig;
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
@@ -994,7 +1027,7 @@ const layerMakeServer = Layer.unwrap(
 
         const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
         const startTicks = config.harnessHeadless
-          ? yield* linuxProcessStartTicks(process.pid)
+          ? yield* HostProcess.linuxProcessStartTicks(process.pid)
           : undefined;
         const state = yield* makePersistedServerRuntimeState({
           config,
@@ -1417,6 +1450,7 @@ const layerMakeServer = Layer.unwrap(
       Layer.provideMerge(AgentScopeLive.layer),
       Layer.provideMerge(layerPlatformServices),
       Layer.provide(Layer.succeed(HostProcess.InvokedAs, invokedAs)),
+      Layer.provide(ServerConfig.layer(config)),
     );
   }),
 ).pipe(Layer.provide(ProcessRunner.layer));

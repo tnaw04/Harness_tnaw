@@ -188,9 +188,13 @@ export const getLocalEnvironmentBootstraps = DesktopIpc.makeSyncIpcMethod({
         runningDistro,
         httpBaseUrl: httpBaseUrl.href,
         wsBaseUrl: toWebSocketBaseUrl(httpBaseUrl),
-        // Use the current window's derived token; the launch config's token may be stale.
+        // The launch token may be stale. Attached backends use their own rotating secret.
         ...(bootstrap.desktopBootstrapSecret
-          ? { bootstrapToken: yield* configuration.currentBootstrapToken }
+          ? {
+              bootstrapToken: yield* configuration.currentBootstrapToken(
+                bootstrap.desktopBootstrapSecret,
+              ),
+            }
           : bootstrap.desktopBootstrapToken
             ? { bootstrapToken: bootstrap.desktopBootstrapToken }
             : {}),

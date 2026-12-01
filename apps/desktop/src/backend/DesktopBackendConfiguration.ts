@@ -56,7 +56,7 @@ export class DesktopBackendConfiguration extends Context.Service<
       PlatformError.PlatformError
     >;
     readonly resolvePrimaryLabel: Effect.Effect<string>;
-    readonly currentBootstrapToken: Effect.Effect<string, PlatformError.PlatformError>;
+    readonly currentBootstrapToken: (secret: string) => Effect.Effect<string>;
   }
 >()("@t3tools/desktop/backend/DesktopBackendConfiguration") {}
 
@@ -856,12 +856,13 @@ export const make = Effect.gen(function* () {
     return { useWsl, wslRequested, distro: persistedSettings.wslDistro };
   });
 
-  const currentBootstrapToken = Effect.gen(function* () {
-    const secret = yield* getOrCreateBootstrapSecret;
-    return yield* currentDesktopBootstrapToken(secret, yield* Clock.currentTimeMillis).pipe(
-      Effect.provideService(Mac.Mac, mac),
-    );
-  });
+  const currentBootstrapToken = Effect.fn("desktop.backendConfiguration.currentBootstrapToken")(
+    function* (secret: string) {
+      return yield* currentDesktopBootstrapToken(secret, yield* Clock.currentTimeMillis).pipe(
+        Effect.provideService(Mac.Mac, mac),
+      );
+    },
+  );
 
   return DesktopBackendConfiguration.of({
     currentBootstrapToken,

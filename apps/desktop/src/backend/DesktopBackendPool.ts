@@ -25,6 +25,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
+import * as DesktopServerExposure from "./DesktopServerExposure.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
@@ -122,6 +123,7 @@ export const layer = Layer.effect(
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const fileSystem = yield* FileSystem.FileSystem;
     const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+    const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronDialog = yield* ElectronDialog.ElectronDialog;
     const electronApp = yield* ElectronApp.ElectronApp;
@@ -169,16 +171,16 @@ export const layer = Layer.effect(
     // One wait at a time: each run's shutdown or readiness ends the previous run's wait.
     const updateMarkerWait = yield* FiberHandle.make<void>();
 
-    // The main window loads during startup and reads the primary endpoint once; a Windows fallback
-    // before the first readiness replaces the WSL endpoint it read.
+    // The main window reads the primary endpoint on load and needs a reload after an endpoint handoff.
     let primaryWasReady = false;
     let reloadMainOnReady = false;
-    const reloadStaleMain = Effect.suspend(() => {
-      primaryWasReady = true;
-      if (!reloadMainOnReady) return Effect.void;
-      reloadMainOnReady = false;
-      return desktopWindow.runMainContentsCommand("reload");
-    });
+    const reloadStaleMain = (attached: boolean) =>
+      Effect.suspend(() => {
+        const shouldReload = reloadMainOnReady || (attached && primaryWasReady);
+        primaryWasReady = true;
+        reloadMainOnReady = false;
+        return shouldReload ? desktopWindow.runMainContentsCommand("reload") : Effect.void;
+      });
 
     // Persist fatal Windows fallbacks; transient transport failures must preserve the user's WSL preference.
     const handlePrimaryPreflightFailure = Effect.fn("desktop.backendPool.primaryPreflightFailed")(
@@ -226,10 +228,28 @@ export const layer = Layer.effect(
       // Resolve lazily: startup loads persisted settings after pool initialization.
       label: configuration.resolvePrimaryLabel,
       configResolve: configuration.resolvePrimary,
+      resolveAttachment: DesktopHomeOwner.readHarnessHeadlessAttachment().pipe(
+        Effect.provideContext(homeOwnerContext),
+      ),
+      ...(environment.platform === "linux"
+        ? {
+            awaitStateDirAvailability: DesktopHomeOwner.awaitStartupHomeAvailability().pipe(
+              Effect.provideContext(homeOwnerContext),
+              Effect.map(({ _tag }) => {
+                if (_tag === "Attach") reloadMainOnReady = true;
+                return _tag;
+              }),
+            ),
+          }
+        : {}),
       // Absorb window errors so readiness can reset restartAttempt.
-      onReady: (httpBaseUrl, pid) =>
-        FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid)).pipe(
-          Effect.andThen(reloadStaleMain),
+      onReady: (httpBaseUrl, pid, attachedPort) =>
+        (attachedPort === undefined
+          ? Effect.void
+          : serverExposure.configureFromSettings({ port: attachedPort, attached: true })
+        ).pipe(
+          Effect.andThen(FiberHandle.run(updateMarkerWait, releaseUpdateMarker(httpBaseUrl, pid))),
+          Effect.andThen(reloadStaleMain(attachedPort !== undefined)),
           Effect.andThen(desktopWindow.handleBackendReady(httpBaseUrl)),
           // Only once the main window exists, so the recovery window never closes into nothing.
           Effect.andThen(SubscriptionRef.set(primaryBackendStartup, { _tag: "Ready" })),

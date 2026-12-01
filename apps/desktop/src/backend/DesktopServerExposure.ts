@@ -278,6 +278,7 @@ export class DesktopServerExposure extends Context.Service<
     readonly backendConfig: Effect.Effect<DesktopServerExposureBackendConfig>;
     readonly configureFromSettings: (input: {
       readonly port: number;
+      readonly attached?: true;
     }) => Effect.Effect<DesktopServerExposureState>;
     readonly setMode: (
       mode: DesktopServerExposureMode,
@@ -291,6 +292,7 @@ export class DesktopServerExposure extends Context.Service<
 >()("@t3tools/desktop/backend/DesktopServerExposure") {}
 
 interface RuntimeState {
+  readonly attached?: true;
   readonly requestedMode: DesktopServerExposureMode;
   readonly mode: DesktopServerExposureMode;
   readonly port: number;
@@ -509,18 +511,21 @@ export const make = Effect.gen(function* () {
   const backendConfig = Ref.get(stateRef).pipe(Effect.map(toBackendConfig));
 
   const configureFromSettings = Effect.fn("desktop.serverExposure.configureFromSettings")(
-    function* ({ port }: { readonly port: number }) {
+    function* ({ port, attached }: { readonly port: number; readonly attached?: true }) {
       yield* Effect.annotateCurrentSpan({ port });
       const settings = yield* desktopSettings.get;
+      const effectiveSettings = attached
+        ? { ...settings, serverExposureMode: "local-only" as const, tailscaleServeEnabled: false }
+        : withinPolicy(settings);
       const currentNetworkInterfaces = yield* readNetworkInterfaces;
       const resolved = resolveRuntimeState({
-        requestedMode: withinPolicy(settings).serverExposureMode,
-        settings: withinPolicy(settings),
+        requestedMode: effectiveSettings.serverExposureMode,
+        settings: effectiveSettings,
         port,
         networkInterfaces: currentNetworkInterfaces,
         advertisedHostOverride: config.desktopLanHostOverride,
       });
-      yield* Ref.set(stateRef, resolved.state);
+      yield* Ref.set(stateRef, attached ? { ...resolved.state, attached } : resolved.state);
       return toContractState(resolved.state);
     },
   );
@@ -537,7 +542,9 @@ export const make = Effect.gen(function* () {
     };
     const currentNetworkInterfaces = yield* readNetworkInterfaces;
     const resolved = resolveRuntimeState({
-      requestedMode: withinPolicy(nextSettings).serverExposureMode,
+      requestedMode: previous.attached
+        ? "local-only"
+        : withinPolicy(nextSettings).serverExposureMode,
       settings: withinPolicy(nextSettings),
       port: previous.port,
       networkInterfaces: currentNetworkInterfaces,
@@ -557,6 +564,10 @@ export const make = Effect.gen(function* () {
           }),
       ),
     );
+
+    if (previous.attached) {
+      return { state: toContractState(previous), requiresRelaunch: false };
+    }
 
     yield* Ref.set(stateRef, resolved.state);
     return {
@@ -589,13 +600,14 @@ export const make = Effect.gen(function* () {
 
       const nextState = yield* Ref.updateAndGet(stateRef, (current) => ({
         ...current,
-        tailscaleServeEnabled: withinPolicy(result.settings).tailscaleServeEnabled,
+        tailscaleServeEnabled:
+          !current.attached && withinPolicy(result.settings).tailscaleServeEnabled,
         tailscaleServePort: result.settings.tailscaleServePort,
       }));
 
       return {
         state: toContractState(nextState),
-        requiresRelaunch: result.changed,
+        requiresRelaunch: !nextState.attached && result.changed,
       };
     },
     changePermit.withPermit,
@@ -607,7 +619,7 @@ export const make = Effect.gen(function* () {
     const coreEndpoints = resolveDesktopCoreAdvertisedEndpoints({
       port: state.port,
       exposure: toResolvedExposure(state),
-      customHttpsEndpointUrls: config.desktopHttpsEndpointUrls,
+      customHttpsEndpointUrls: state.attached ? [] : config.desktopHttpsEndpointUrls,
     });
 
     // Spawning Mac App Store Tailscale can prompt for TCC access even when exposure is disabled.

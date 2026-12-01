@@ -1,5 +1,6 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 import * as NodeDns from "node:dns";
 import * as NodeOS from "node:os";
@@ -133,3 +134,17 @@ export const UserId = Context.Reference<number | undefined>("@t3tools/shared/Hos
 });
 
 export const isWindows = Effect.map(Platform, (platform) => platform === "win32");
+
+export const linuxProcessStartTicks = Effect.fn("HostProcess.linuxProcessStartTicks")(function* (
+  pid: number,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const stat = yield* fs.readFileString(`/proc/${pid}/stat`).pipe(Effect.orElseSucceed(() => ""));
+  if (stat.length === 0) return undefined;
+  // The command in parentheses can contain spaces and closing parentheses. Start time is field 22.
+  const fields = stat
+    .slice(stat.lastIndexOf(")") + 2)
+    .trim()
+    .split(/\s+/);
+  return fields[0] === "Z" ? undefined : fields[19];
+});

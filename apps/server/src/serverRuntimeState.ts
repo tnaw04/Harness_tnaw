@@ -147,20 +147,6 @@ export const isProcessAlive = (pid: number): boolean => {
   }
 };
 
-export const linuxProcessStartTicks = Effect.fn("serverRuntimeState.linuxProcessStartTicks")(
-  function* (pid: number) {
-    const fs = yield* FileSystem.FileSystem;
-    const stat = yield* fs.readFileString(`/proc/${pid}/stat`).pipe(Effect.orElseSucceed(() => ""));
-    if (stat.length === 0) return undefined;
-    // The command in parentheses can contain spaces and closing parentheses. Start time is field 22.
-    const fields = stat
-      .slice(stat.lastIndexOf(")") + 2)
-      .trim()
-      .split(/\s+/);
-    return fields[0] === "Z" ? undefined : fields[19];
-  },
-);
-
 export const readPersistedServerRuntimeState = Effect.fn(
   "serverRuntimeState.readPersistedServerRuntimeState",
 )(

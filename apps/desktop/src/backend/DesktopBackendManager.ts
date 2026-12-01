@@ -86,6 +86,19 @@ export interface DesktopBackendStartConfig extends BackendProcessContext {
   readonly wslRuntimeId?: string;
 }
 
+export interface DesktopBackendAttachedConfig {
+  readonly attachedPid: number;
+  readonly httpBaseUrl: URL;
+  readonly bootstrap: Pick<
+    DesktopBackendBootstrapValue,
+    "port" | "desktopBootstrapToken" | "desktopBootstrapSecret"
+  >;
+  readonly preflightFailure: Option.Option<PreflightFailure>;
+  readonly runningDistro?: never;
+}
+
+type DesktopBackendConfig = DesktopBackendStartConfig | DesktopBackendAttachedConfig;
+
 export interface PreflightFailure {
   readonly reason: string;
   readonly fatal: boolean;
@@ -244,7 +257,7 @@ export interface DesktopBackendInstance {
   readonly start: Effect.Effect<void>;
   /** Timeout controls the warning; stop still waits for process teardown and exit. */
   readonly stop: (options?: { readonly timeout?: Duration.Duration }) => Effect.Effect<void>;
-  readonly currentConfig: Effect.Effect<Option.Option<DesktopBackendStartConfig>>;
+  readonly currentConfig: Effect.Effect<Option.Option<DesktopBackendConfig>>;
   readonly snapshot: Effect.Effect<DesktopBackendSnapshot>;
   readonly waitForReady: (timeout: Duration.Duration) => Effect.Effect<boolean>;
 }
@@ -253,8 +266,10 @@ export interface BackendInstanceSpec {
   readonly id: BackendInstanceId;
   readonly label: Effect.Effect<string>;
   readonly configResolve: Effect.Effect<DesktopBackendStartConfig, PlatformError.PlatformError>;
+  readonly resolveAttachment?: Effect.Effect<Option.Option<DesktopBackendAttachedConfig>>;
+  readonly awaitStateDirAvailability?: Effect.Effect<"Attach" | "Free" | "Owned">;
   /** Receives the ready run's URL and pid; reading current config could race a subsequent restart. */
-  readonly onReady?: (httpBaseUrl: URL, pid: number) => Effect.Effect<void>;
+  readonly onReady?: (httpBaseUrl: URL, pid: number, attachedPort?: number) => Effect.Effect<void>;
   readonly onShutdown?: () => Effect.Effect<void>;
   readonly onPreflightFailed?: (failure: PreflightFailure) => Effect.Effect<boolean>;
   readonly onStateDirOwned?: () => Effect.Effect<void>;
@@ -274,7 +289,7 @@ interface ActiveBackendRun {
 interface BackendManagerState {
   readonly desiredRunning: boolean;
   readonly ready: boolean;
-  readonly config: Option.Option<DesktopBackendStartConfig>;
+  readonly config: Option.Option<DesktopBackendConfig>;
   readonly active: Option.Option<ActiveBackendRun>;
   readonly restartAttempt: number;
   readonly preflightFailureAttempt: number;
@@ -705,7 +720,10 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
     Effect.map((current): DesktopBackendSnapshot => ({
       desiredRunning: current.desiredRunning,
       ready: current.ready,
-      activePid: activePid(current.active),
+      activePid:
+        current.ready && Option.isSome(current.config) && "attachedPid" in current.config.value
+          ? Option.some(current.config.value.attachedPid)
+          : activePid(current.active),
       restartAttempt: current.restartAttempt,
       restartScheduled: Option.isSome(current.restartFiber),
     })),
@@ -741,11 +759,49 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           return;
         }
 
+        const attachment = yield* spec.resolveAttachment ?? Effect.succeedNone;
         if (current.ready) {
+          const previous = Option.getOrUndefined(current.config);
+          if (previous && "attachedPid" in previous) {
+            if (Option.isNone(attachment)) {
+              yield* SubscriptionRef.update(state, (latest) => ({
+                ...latest,
+                desiredRunning: false,
+                ready: false,
+                config: Option.none(),
+              }));
+              yield* spec.onShutdown?.() ?? Effect.void;
+              return;
+            }
+            if (
+              attachment.value.attachedPid === previous.attachedPid &&
+              attachment.value.httpBaseUrl.href === previous.httpBaseUrl.href &&
+              attachment.value.bootstrap.desktopBootstrapSecret ===
+                previous.bootstrap.desktopBootstrapSecret
+            )
+              return;
+          }
           yield* spec.onShutdown?.() ?? Effect.void;
           yield* SubscriptionRef.update(state, (latest) =>
             latest.ready ? { ...latest, ready: false } : latest,
           );
+        }
+        if (Option.isSome(attachment)) {
+          const config = attachment.value;
+          yield* cancelRestart;
+          yield* SubscriptionRef.update(state, (latest) => ({
+            ...latest,
+            desiredRunning: true,
+            ready: true,
+            config: attachment,
+            restartAttempt: 0,
+            preflightFailureAttempt: 0,
+          }));
+          yield* (
+            spec.onReady?.(config.httpBaseUrl, config.attachedPid, config.bootstrap.port) ??
+              Effect.void
+          );
+          return;
         }
         const config = yield* spec.configResolve.pipe(
           Effect.tapError((error) =>
@@ -858,6 +914,17 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           exitCode?: number,
         ) {
           const stateDirOwned = exitCode === SERVER_EXIT_CODE_STATE_DIR_OWNED;
+          const availability =
+            stateDirOwned && spec.awaitStateDirAvailability
+              ? yield* Effect.raceFirst(
+                  spec.awaitStateDirAvailability,
+                  SubscriptionRef.changes(state).pipe(
+                    Stream.filter((latest) => !latest.desiredRunning),
+                    Stream.runHead,
+                    Effect.as("Stopped" as const),
+                  ),
+                )
+              : "Owned";
           yield* mutex.withPermits(1)(
             Effect.gen(function* () {
               const { isCurrentRun, nextState, pid, exitObserved, stopRequested, wasReady } =
@@ -928,6 +995,15 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
 
               if (isCurrentRun && nextState.desiredRunning) {
                 if (stateDirOwned && !stopRequested) {
+                  // A legacy service can refuse startups without holding the SQLite lock.
+                  if (
+                    availability === "Attach" ||
+                    availability === "Stopped" ||
+                    (availability === "Free" && nextState.restartAttempt === 0)
+                  ) {
+                    yield* scheduleRestart(reason);
+                    return;
+                  }
                   yield* SubscriptionRef.update(state, (latest) => ({
                     ...latest,
                     desiredRunning: false,
@@ -1125,6 +1201,10 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               desiredRunning: false,
               ready: false,
               active,
+              config:
+                Option.isSome(latest.config) && "attachedPid" in latest.config.value
+                  ? Option.none()
+                  : latest.config,
               restartFiber: Option.none<Fiber.Fiber<void, never>>(),
             },
           ] as const;
