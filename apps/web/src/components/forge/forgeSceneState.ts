@@ -93,9 +93,6 @@ export interface ForgeActiveHandoffCue {
   readonly toStation: ForgeStationSlot | null;
 }
 
-export const FORGE_ROOM_TILE_COLS = 20;
-export const FORGE_ROOM_TILE_ROWS = 12;
-export const FORGE_TILE_SIZE = 16;
 const FORGE_STATION_SLOTS: readonly ForgeStationSlot[] = [
   {
     id: "station-anvil",

@@ -193,7 +193,7 @@ export function ForgeScene({
 }: ForgeSceneProps) {
   const gt = useGT();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const tilesetImageRef = useRef<HTMLImageElement | null>(null);
+  const baseMapImageRef = useRef<HTMLImageElement | null>(null);
   const scrollImageRef = useRef<HTMLImageElement | null>(null);
   const [assetsLoadedTick, setAssetsLoadedTick] = useState(0);
   const [animationTick, setAnimationTick] = useState(0);
@@ -215,22 +215,22 @@ export function ForgeScene({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads pixel sheet PNG images once for Canvas 2D rendering
   useEffect(() => {
     let active = true;
-    const tileset = new Image();
+    const baseMap = new Image();
     const scroll = new Image();
     const markLoaded = () => {
       if (active) {
         setAssetsLoadedTick((value) => value + 1);
       }
     };
-    tileset.addEventListener("load", markLoaded);
+    baseMap.addEventListener("load", markLoaded);
     scroll.addEventListener("load", markLoaded);
-    tileset.src = FORGE_PIXEL_ASSETS.tileset;
+    baseMap.src = FORGE_PIXEL_ASSETS.baseMap;
     scroll.src = FORGE_PIXEL_ASSETS.scroll;
-    tilesetImageRef.current = tileset;
+    baseMapImageRef.current = baseMap;
     scrollImageRef.current = scroll;
     return () => {
       active = false;
-      tileset.removeEventListener("load", markLoaded);
+      baseMap.removeEventListener("load", markLoaded);
       scroll.removeEventListener("load", markLoaded);
     };
   }, []);
@@ -293,25 +293,33 @@ export function ForgeScene({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const handoffArc =
+      activeHandoff && activeHandoff.fromStation && activeHandoff.toStation
+        ? {
+            from: {
+              xPercent: activeHandoff.fromStation.leftPercent,
+              yPercent: activeHandoff.fromStation.topPercent,
+            },
+            to: {
+              xPercent: activeHandoff.toStation.leftPercent,
+              yPercent: activeHandoff.toStation.topPercent,
+            },
+            mode: activeHandoff.mode === "static" ? ("static" as const) : ("scroll" as const),
+          }
+        : null;
     renderForgeRoomCanvas(ctx, {
       images: {
-        tileset: assetsLoadedTick >= 0 ? tilesetImageRef.current : null,
+        baseMap: assetsLoadedTick >= 0 ? baseMapImageRef.current : null,
+        summonFx: null,
         scroll: assetsLoadedTick >= 0 ? scrollImageRef.current : null,
       },
-      placed: layout.placed,
-      emberFrame: reducedMotion ? 0 : animationTick,
-      activeHandoff,
+      effects: [],
+      shrinePulseFrame: reducedMotion ? 0 : animationTick,
+      handoffArc,
       handoffProgress,
       reducedMotion,
     });
-  }, [
-    activeHandoff,
-    animationTick,
-    assetsLoadedTick,
-    handoffProgress,
-    layout.placed,
-    reducedMotion,
-  ]);
+  }, [activeHandoff, animationTick, assetsLoadedTick, canvasRef, handoffProgress, reducedMotion]);
 
   const effectiveTick = reducedMotion || !documentVisible ? 0 : animationTick;
 
