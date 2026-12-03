@@ -714,7 +714,14 @@ export function ForgePage({
       return;
     }
     const nextKeys = saveDismissedErrorKey(projectScope, key);
-    setDismissedState({ scope: projectScope, keys: nextKeys });
+    setDismissedState((prev) => {
+      const merged = new Set<string>(prev.scope === projectScope ? prev.keys : []);
+      for (const item of nextKeys) {
+        merged.add(item);
+      }
+      merged.add(key);
+      return { scope: projectScope, keys: merged };
+    });
   }
 
   const writeDisabled = syncState !== "ready";

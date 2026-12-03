@@ -774,6 +774,93 @@ describe("ForgeScene and ForgePage", () => {
     ).toBeNull();
   });
 
+  it("keeps earlier dismissed error orbs hidden in memory across consecutive dismissals when localStorage throws", async () => {
+    await page.viewport(1280, 800);
+    using _getSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("Access denied", "SecurityError");
+    });
+    using _setSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+
+    const firstErrorBot: ForgeSceneMember = {
+      id: "err-bot-1",
+      name: "Ngộ Lỗi 1",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "err-1",
+          threadId: "thread-err-1",
+          title: "Lỗi 1",
+          goal: "Chạy kiểm thử 1",
+          status: "error",
+          updatedAt: "2026-12-03T11:58:00.000Z",
+        },
+      ],
+    };
+    const secondErrorBot: ForgeSceneMember = {
+      id: "err-bot-2",
+      name: "Ngộ Lỗi 2",
+      roleLabel: "Xây dựng",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "misconfigured",
+      configError: "Provider unavailable",
+      activeSessionCount: 0,
+      sessions: [],
+    };
+
+    await using screen = await render(
+      <ForgePage
+        projectName="Proj Storage Blocked"
+        projectScopeKey="proj-blocked"
+        members={[firstErrorBot, secondErrorBot]}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS}
+      />,
+      { router: "/forge" },
+    );
+
+    const roster = screen.getByRole("region", { name: /Bot roster|Danh sách bot/i });
+    expect(
+      screen.container.querySelectorAll(
+        '[data-slot="forge-scene"] [data-slot="temple-soul-orb"][data-orb-variant="error"]',
+      ),
+    ).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole("button", { name: /Dismiss from shrine|Ẩn khỏi sân/i }));
+    expect(
+      screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot-1"]'),
+    ).toBeNull();
+    expect(
+      screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot-2"]'),
+    ).not.toBeNull();
+
+    await userEvent.click(roster.getByRole("button", { name: /Ngộ Lỗi 2/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Dismiss from shrine|Ẩn khỏi sân/i }));
+
+    expect(
+      screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot-1"]'),
+    ).toBeNull();
+    expect(
+      screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot-2"]'),
+    ).toBeNull();
+    await expect
+      .element(roster.getByRole("button", { name: /Ngộ Lỗi 1/i }))
+      .toHaveAttribute("data-visual-stage", "DORMANT");
+    await expect
+      .element(roster.getByRole("button", { name: /Ngộ Lỗi 2/i }))
+      .toHaveAttribute("data-visual-stage", "DORMANT");
+  });
+
   it("opens details in a narrow drawer, closes with Escape, and restores focus to the opener", async () => {
     await page.viewport(800, 600);
     const fixtures = createForgeDemoFixtures();
