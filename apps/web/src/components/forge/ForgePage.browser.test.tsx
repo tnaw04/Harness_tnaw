@@ -74,6 +74,8 @@ describe("Forge desktop navigation", () => {
     await using rendered = screen;
 
     const openProject = rendered.getByRole("button", { name: "Open project" });
+    await expect.element(rendered.getByRole("main", { name: "Ancient Temple" })).toBeVisible();
+    await expect.element(rendered.getByRole("heading", { name: "Ancient Temple" })).toBeVisible();
     await expect.element(openProject).toBeVisible();
     expect(router.state.location.pathname).toBe("/forge");
     await userEvent.click(openProject);

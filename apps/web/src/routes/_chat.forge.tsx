@@ -282,7 +282,7 @@ function ForgeRouteView() {
       configError,
     });
   }
-  const area = workspaceAreaProps("home", 1, gt("The Forge"));
+  const area = workspaceAreaProps("home", 1, gt("Ancient Temple"));
 
   function openProviderSettings(instanceId?: ProviderInstanceId) {
     if (!project) return;
@@ -315,6 +315,7 @@ function ForgeRouteView() {
       <WorkspacePageHeader electron className="bg-forge-surface" />
       <ForgePage
         projectName={selected?.project.title ?? null}
+        projectScopeKey={selected?.key ?? "default"}
         projectSelectorSlot={
           selected && (
             <select

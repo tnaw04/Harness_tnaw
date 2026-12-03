@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { ForgePage } from "./ForgePage";
 import { ForgePixelSprite, ForgeScene, ForgeSoulOrbIcon } from "./ForgeScene";
+import { FORGE_DISMISSED_ERRORS_STORAGE_KEY } from "./forgeDismissedErrors";
 import {
   MAX_VISIBLE_FORGE_STATIONS,
   createForgeDemoFixtures,
@@ -499,7 +500,7 @@ describe("ForgeScene and ForgePage", () => {
     expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
   });
 
-  it("keeps room and team list synchronized on the same selected member", async () => {
+  it("keeps room, bot roster, and team list synchronized on the same selected member", async () => {
     await page.viewport(1280, 800);
     const fixtures = createForgeDemoFixtures();
     await using screen = await render(
@@ -507,30 +508,270 @@ describe("ForgeScene and ForgePage", () => {
         projectName="Harness_tnaw"
         members={fixtures.members}
         handoffs={fixtures.handoffs}
+        nowMs={BASE_NOW_MS}
       />,
       { router: "/forge" },
     );
 
-    const claudeOrbButton = screen.getByRole("button", { name: /^Đạo Sĩ · Claude/i });
+    await expect
+      .element(screen.getByRole("heading", { name: /Ancient Temple|Cổ Tự/i }))
+      .toBeVisible();
+
+    const scene = page.elementLocator(screen.container.querySelector('[data-slot="forge-scene"]')!);
+    const roster = screen.getByRole("region", { name: /Bot roster|Danh sách bot/i });
+    const claudeOrbButton = scene.getByRole("button", { name: /^Đạo Sĩ · Claude/i });
     await userEvent.click(claudeOrbButton);
     await expect.element(claudeOrbButton).toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(roster.getByRole("button", { name: /Đạo Sĩ · Claude/i }))
+      .toHaveAttribute("aria-pressed", "true");
 
     const listToggle = screen.getByRole("button", { name: /Team list|Danh sách đội/i }).first();
     await userEvent.click(listToggle);
 
-    const agyRow = screen.getByRole("button", { name: /^Luyện Đan Sư · AGY/i });
+    const teamList = screen.getByRole("region", { name: /Team list|Danh sách đội/i });
+    const agyRow = teamList.getByRole("button", { name: /^Luyện Đan Sư · AGY/i });
     await userEvent.click(agyRow);
     await expect.element(agyRow).toHaveAttribute("aria-pressed", "true");
 
-    const codexRow = screen.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex ·/i });
+    const codexRow = teamList.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex ·/i });
     await userEvent.click(codexRow);
     await expect.element(codexRow).toHaveAttribute("aria-pressed", "true");
 
-    const roomToggle = screen.getByRole("button", { name: /Workshop|Phòng/i }).first();
+    const roomToggle = screen.getByRole("button", { name: /^(?:Temple|Cổ Tự)$/i }).first();
     await userEvent.click(roomToggle);
     await expect
-      .element(screen.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex ·/i }))
+      .element(scene.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex ·/i }))
       .toHaveAttribute("aria-pressed", "true");
+    await expect
+      .element(roster.getByRole("button", { name: /Thiên Mệnh Nhân · Codex/i }))
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("lists DORMANT bots in the wide right-sidebar Bot roster and assigns tasks in one click", async () => {
+    await page.viewport(1280, 800);
+    const fixtures = createForgeDemoFixtures();
+    const onAssignMember = vi.fn();
+    await using screen = await render(
+      <ForgePage
+        projectName="Harness_tnaw"
+        members={fixtures.members}
+        handoffs={fixtures.handoffs}
+        nowMs={BASE_NOW_MS}
+        onAssignMember={onAssignMember}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(
+      screen.container.querySelector(
+        '[data-slot="forge-scene"] [data-member-id="demo-crystal-agy"]',
+      ),
+    ).toBeNull();
+
+    const roster = screen.getByRole("region", { name: /Bot roster|Danh sách bot/i });
+    await expect.element(roster).toBeVisible();
+
+    const dormantButton = roster.getByRole("button", { name: /Luyện Đan Sư · AGY/i });
+    await expect.element(dormantButton).toHaveAttribute("data-visual-stage", "DORMANT");
+    await expect.element(dormantButton).toHaveAttribute("data-aura-hex", "#B996F7");
+
+    await userEvent.click(dormantButton);
+    await expect.element(dormantButton).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.container.querySelector('[data-slot="forge-page"]')?.getAttribute("data-view-mode"),
+    ).toBe("room");
+
+    const assignButton = screen.getByRole("button", { name: /Assign task|Giao việc/i });
+    await expect.element(assignButton).toBeEnabled();
+    await userEvent.click(assignButton);
+    expect(onAssignMember).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "demo-crystal-agy" }),
+    );
+  });
+
+  it("dismisses error and misconfigured SOUL_ORBs from the shrine, persists per projectScopeKey, and reappears on newer errors", async () => {
+    const previous = localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+    localStorage.removeItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+        else localStorage.setItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY, previous);
+      },
+    };
+
+    await page.viewport(1280, 800);
+    const errorBot: ForgeSceneMember = {
+      id: "err-bot",
+      name: "Ngộ Lỗi",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "err-1",
+          threadId: "thread-err-1",
+          title: "Lỗi 1",
+          goal: "Chạy kiểm thử",
+          status: "error",
+          updatedAt: "2026-12-03T11:58:00.000Z",
+        },
+      ],
+    };
+    const expectedKey = resolveMemberErrorDismissKey(errorBot)!;
+
+    {
+      await using firstMount = await render(
+        <ForgePage
+          projectName="Proj Alpha"
+          projectScopeKey="proj-alpha"
+          members={[errorBot]}
+          handoffs={[]}
+          nowMs={BASE_NOW_MS}
+        />,
+        { router: "/forge" },
+      );
+
+      const orb = firstMount.container.querySelector(
+        '[data-slot="forge-scene"] [data-slot="temple-soul-orb"][data-orb-variant="error"]',
+      );
+      expect(orb).not.toBeNull();
+
+      const dismissButton = firstMount.getByRole("button", {
+        name: /Dismiss from shrine|Ẩn khỏi sân/i,
+      });
+      await expect.element(dismissButton).toBeVisible();
+      await userEvent.click(dismissButton);
+
+      expect(
+        firstMount.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot"]'),
+      ).toBeNull();
+      await expect.element(dismissButton).not.toBeInTheDocument();
+
+      const storedRaw = localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+      expect(storedRaw).not.toBeNull();
+      expect(JSON.parse(storedRaw!)).toEqual({ "proj-alpha": [expectedKey] });
+
+      await firstMount.rerender(
+        <ForgePage
+          projectName="Proj Alpha"
+          projectScopeKey="proj-alpha"
+          members={[errorBot]}
+          handoffs={[]}
+          nowMs={BASE_NOW_MS + 600}
+        />,
+      );
+      expect(
+        firstMount.container.querySelector('[data-slot="temple-dormant-hint"]'),
+      ).not.toBeNull();
+    }
+
+    await using reloadedMount = await render(
+      <ForgePage
+        projectName="Proj Alpha"
+        projectScopeKey="proj-alpha"
+        members={[errorBot]}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS + 600}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(
+      reloadedMount.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot"]'),
+    ).toBeNull();
+    expect(
+      reloadedMount.container.querySelector('[data-slot="temple-dormant-hint"]'),
+    ).not.toBeNull();
+
+    await reloadedMount.rerender(
+      <ForgePage
+        projectName="Proj Beta"
+        projectScopeKey="proj-beta"
+        members={[errorBot]}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS}
+      />,
+    );
+
+    expect(
+      reloadedMount.container.querySelector(
+        '[data-slot="forge-scene"] [data-slot="temple-soul-orb"][data-orb-variant="error"]',
+      ),
+    ).not.toBeNull();
+
+    const newerErrorBot: ForgeSceneMember = {
+      ...errorBot,
+      sessions: [
+        {
+          id: "err-2",
+          threadId: "thread-err-2",
+          title: "Lỗi 2",
+          goal: "Chạy lại kiểm thử",
+          status: "error",
+          updatedAt: "2026-12-03T11:59:30.000Z",
+        },
+      ],
+    };
+
+    await reloadedMount.rerender(
+      <ForgePage
+        projectName="Proj Alpha"
+        projectScopeKey="proj-alpha"
+        members={[newerErrorBot]}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS}
+      />,
+    );
+
+    expect(
+      reloadedMount.container.querySelector(
+        '[data-slot="forge-scene"] [data-slot="temple-soul-orb"][data-orb-variant="error"]',
+      ),
+    ).not.toBeNull();
+    await expect
+      .element(reloadedMount.getByRole("button", { name: /Dismiss from shrine|Ẩn khỏi sân/i }))
+      .toBeVisible();
+
+    const misconfiguredBot: ForgeSceneMember = {
+      id: "cfg-bot",
+      name: "Bát Giới · Thiếu CLI",
+      roleLabel: "Xây dựng",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "misconfigured",
+      configError: "Provider CLI missing",
+      activeSessionCount: 0,
+      sessions: [],
+    };
+    await reloadedMount.rerender(
+      <ForgePage
+        projectName="Proj Gamma"
+        projectScopeKey="proj-gamma"
+        members={[misconfiguredBot]}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS}
+        onFixMemberConnection={() => undefined}
+      />,
+    );
+
+    await expect
+      .element(reloadedMount.getByRole("button", { name: /Fix connection|Sửa kết nối/i }))
+      .toBeVisible();
+    const dismissMisconfigured = reloadedMount.getByRole("button", {
+      name: /Dismiss from shrine|Ẩn khỏi sân/i,
+    });
+    await expect.element(dismissMisconfigured).toBeVisible();
+    await userEvent.click(dismissMisconfigured);
+    expect(
+      reloadedMount.container.querySelector('[data-slot="forge-scene"] [data-member-id="cfg-bot"]'),
+    ).toBeNull();
   });
 
   it("opens details in a narrow drawer, closes with Escape, and restores focus to the opener", async () => {
@@ -541,11 +782,13 @@ describe("ForgeScene and ForgePage", () => {
         projectName="Harness_tnaw"
         members={fixtures.members}
         handoffs={fixtures.handoffs}
+        nowMs={BASE_NOW_MS}
       />,
       { router: "/forge" },
     );
 
-    const claudeOrbButton = screen.getByRole("button", { name: /^Đạo Sĩ · Claude/i });
+    const scene = page.elementLocator(screen.container.querySelector('[data-slot="forge-scene"]')!);
+    const claudeOrbButton = scene.getByRole("button", { name: /^Đạo Sĩ · Claude/i });
     await userEvent.click(claudeOrbButton);
 
     const drawer = page.getByRole("dialog");
@@ -554,6 +797,46 @@ describe("ForgeScene and ForgePage", () => {
     await userEvent.keyboard("{Escape}");
     await expect.element(drawer).not.toBeInTheDocument();
     await expect.element(claudeOrbButton).toHaveFocus();
+  });
+
+  it("shows all DORMANT bots in the narrow bottom roster strip, opens Sheet on click, and restores focus on Escape", async () => {
+    await page.viewport(800, 600);
+    const dormantTeam = makeTeamOfSize(3, "idle");
+    await using screen = await render(
+      <ForgePage
+        projectName="Harness_tnaw"
+        members={dormantTeam}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS}
+        onAssignMember={() => undefined}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(
+      screen.container.querySelectorAll(
+        '[data-slot="forge-scene"] [data-slot="forge-member-station"]',
+      ),
+    ).toHaveLength(0);
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
+
+    const rosterStrip = screen.getByRole("region", { name: /Bot roster|Danh sách bot/i });
+    await expect.element(rosterStrip).toHaveAttribute("data-layout", "strip");
+    await expect.element(rosterStrip).toBeVisible();
+
+    const secondDormantButton = rosterStrip.getByRole("button", { name: /Bot Cổ Tự 2/i });
+    await expect.element(secondDormantButton).toBeVisible();
+    await userEvent.click(secondDormantButton);
+
+    const drawer = page.getByRole("dialog");
+    await expect.element(drawer).toBeVisible();
+    await expect
+      .element(drawer.getByRole("button", { name: /Assign task|Giao việc/i }))
+      .toBeEnabled();
+
+    await userEvent.keyboard("{Escape}");
+    await expect.element(drawer).not.toBeInTheDocument();
+    await expect.element(secondDormantButton).toHaveFocus();
   });
 
   it("shows empty project/team states and disables write controls when disconnected", async () => {

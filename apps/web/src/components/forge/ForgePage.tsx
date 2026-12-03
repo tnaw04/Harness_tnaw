@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react";
 import {
   AlertTriangleIcon,
+  EyeOffIcon,
   FolderOpenIcon,
   GitCompareArrowsIcon,
   ListIcon,
@@ -28,22 +29,34 @@ import {
   useForgeStatusLabel,
 } from "./ForgeScene";
 import {
+  loadDismissedErrorKeys,
+  pruneDismissedErrorKeys,
+  saveDismissedErrorKey,
+} from "./forgeDismissedErrors";
+import {
   FORGE_SPRITE_CATALOG,
   isForgeSessionActive,
+  reconcileSummonLayout,
+  resolveMemberAuraHex,
+  resolveMemberErrorDismissKey,
+  resolveTargetVisualState,
   type ForgeMemberSessionItem,
   type ForgeRoomSyncState,
   type ForgeSceneHandoff,
   type ForgeSceneMember,
+  type SummonEntityLayout,
 } from "./forgeSceneState";
 
 export type ForgeViewMode = "room" | "list";
 
 export interface ForgePageProps {
   readonly projectName: string | null;
+  readonly projectScopeKey?: string;
   readonly projectSelectorSlot?: ReactNode;
   readonly members: readonly ForgeSceneMember[];
   readonly handoffs: readonly ForgeSceneHandoff[];
   readonly syncState?: ForgeRoomSyncState;
+  readonly nowMs?: number;
   readonly initialSelectedMemberId?: string | null;
   readonly focusSession?: { readonly memberId: string; readonly sessionId: string };
   readonly initialViewMode?: ForgeViewMode;
@@ -68,6 +81,51 @@ export interface ForgePageProps {
   readonly onSoundEnabledChange?: (enabled: boolean) => void;
 }
 
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
+type ForgeRosterStage = "ACTIVE" | "CLONE" | "SOUL_ORB" | "DORMANT";
+
+function resolveRosterStage(entity: SummonEntityLayout | undefined): ForgeRosterStage {
+  if (!entity || entity.visualState === "DORMANT" || entity.visualState === "DISMISSING") {
+    return "DORMANT";
+  }
+  if (entity.visualState === "SOUL_ORB") {
+    return "SOUL_ORB";
+  }
+  return entity.isClone ? "CLONE" : "ACTIVE";
+}
+
+function useForgeRosterStageLabel(stage: ForgeRosterStage): string {
+  const gt = useGT();
+  switch (stage) {
+    case "ACTIVE":
+      return gt("Active", { $context: "Forge roster visual stage" });
+    case "CLONE":
+      return gt("Clone", { $context: "Forge roster visual stage" });
+    case "SOUL_ORB":
+      return gt("Soul orb", { $context: "Forge roster visual stage" });
+    case "DORMANT":
+      return gt("Dormant", { $context: "Forge roster visual stage" });
+  }
+}
+
+function resolveLiveExpiryDelayMs(
+  members: readonly ForgeSceneMember[],
+  dismissedErrorKeys: ReadonlySet<string>,
+): number {
+  const currentNowMs = Date.now();
+  const currentLayout = reconcileSummonLayout({
+    members,
+    previous: null,
+    nowMs: currentNowMs,
+    reducedMotion: true,
+    dismissedErrorKeys,
+  });
+  return currentLayout.nextExpiryMs === null
+    ? 0
+    : Math.max(0, currentLayout.nextExpiryMs - currentNowMs) + 16;
+}
+
 function useIsNarrowForgeViewport(): boolean {
   const [narrow, setNarrow] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(width < 64rem)").matches,
@@ -85,6 +143,124 @@ function useIsNarrowForgeViewport(): boolean {
   }, []);
 
   return narrow;
+}
+
+function ForgeRosterItemButton({
+  member,
+  entity,
+  isSelected,
+  compact,
+  onSelect,
+}: {
+  readonly member: ForgeSceneMember;
+  readonly entity: SummonEntityLayout | undefined;
+  readonly isSelected: boolean;
+  readonly compact: boolean;
+  readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
+}) {
+  const auraHex = resolveMemberAuraHex(member.providerLabel, member.id);
+  const stage = resolveRosterStage(entity);
+  const stageLabel = useForgeRosterStageLabel(stage);
+  const statusLabel = useForgeStatusLabel(member.status);
+
+  return (
+    <button
+      type="button"
+      aria-pressed={isSelected}
+      aria-label={`${member.name} · ${member.roleLabel} · ${stageLabel} · ${statusLabel}`}
+      data-slot="forge-roster-item"
+      data-member-id={member.id}
+      data-visual-stage={stage}
+      data-aura-hex={auraHex}
+      onClick={(event) => onSelect(member.id, event.currentTarget)}
+      className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-forge-ember ${
+        compact ? "min-w-44 max-w-56 shrink-0" : "w-full"
+      } ${isSelected ? "bg-forge-surface-raised" : "bg-forge-bg hover:bg-forge-surface-deep"}`}
+      style={{
+        borderColor: isSelected ? "#E8B85A" : auraHex,
+        boxShadow: isSelected ? `0 0 0 1px #E8B85A, 0 0 8px ${auraHex}44` : undefined,
+      }}
+    >
+      <span
+        className="flex shrink-0 items-center justify-center rounded border bg-forge-surface p-0.5"
+        style={{ borderColor: auraHex }}
+      >
+        <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={1} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-xs font-semibold text-forge-ink">
+          <span className="truncate">{member.name}</span>
+          {member.activeSessionCount > 0 ? (
+            <span className="shrink-0 rounded bg-forge-surface px-1 py-0.5 text-3xs font-semibold text-forge-ember">
+              {member.activeSessionCount}
+            </span>
+          ) : null}
+        </span>
+        <span className="block truncate text-2xs text-forge-ink-muted">{member.roleLabel}</span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-3xs font-medium">
+          <ForgeStatusPixelIcon status={member.status} />
+          <span
+            className="shrink-0 rounded border px-1 py-px leading-none"
+            style={{ borderColor: auraHex, color: auraHex }}
+          >
+            {stageLabel}
+          </span>
+          <span className="truncate text-forge-ink-subtle">{statusLabel}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function ForgeRosterPanel({
+  variant,
+  members,
+  selectedMemberId,
+  entityByMemberId,
+  onSelect,
+}: {
+  readonly variant: "sidebar" | "strip";
+  readonly members: readonly ForgeSceneMember[];
+  readonly selectedMemberId: string | null;
+  readonly entityByMemberId: ReadonlyMap<string, SummonEntityLayout>;
+  readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
+}) {
+  const gt = useGT();
+  const compact = variant === "strip";
+
+  return (
+    <section
+      aria-label={gt("Bot roster", { $context: "Accessible label for Forge bot roster region" })}
+      data-slot="forge-roster-panel"
+      data-layout={variant}
+      className={
+        compact
+          ? "shrink-0 rounded-xl border border-forge-border bg-forge-surface p-2.5"
+          : "max-h-[42%] shrink-0 overflow-y-auto border-b border-forge-border p-3"
+      }
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <p className="text-2xs font-semibold uppercase tracking-wide text-forge-ink-subtle">
+          <T>Bot roster</T>
+        </p>
+        <Badge variant="secondary" size="sm">
+          {members.length}
+        </Badge>
+      </div>
+      <div className={compact ? "flex gap-2 overflow-x-auto pb-1" : "flex flex-col gap-1.5"}>
+        {members.map((member) => (
+          <ForgeRosterItemButton
+            key={member.id}
+            member={member}
+            entity={entityByMemberId.get(member.id)}
+            isSelected={member.id === selectedMemberId}
+            compact={compact}
+            onSelect={onSelect}
+          />
+        ))}
+      </div>
+    </section>
+  );
 }
 
 function ForgeTeamListRow({
@@ -149,6 +325,8 @@ function ForgeMemberDetailContent({
   selectedSessionId,
   onSelectSessionId,
   writeDisabled,
+  canDismissFromShrine,
+  onDismissFromShrine,
   onAssignMember,
   onStopSession,
   onRetrySession,
@@ -159,6 +337,8 @@ function ForgeMemberDetailContent({
   readonly selectedSessionId: string | null;
   readonly onSelectSessionId: (sessionId: string) => void;
   readonly writeDisabled: boolean;
+  readonly canDismissFromShrine: boolean;
+  readonly onDismissFromShrine: ((member: ForgeSceneMember) => void) | undefined;
   readonly onAssignMember: ForgePageProps["onAssignMember"];
   readonly onStopSession: ForgePageProps["onStopSession"];
   readonly onRetrySession: ForgePageProps["onRetrySession"];
@@ -171,7 +351,7 @@ function ForgeMemberDetailContent({
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-forge-ink-muted">
         <p className="font-medium text-forge-ink">
-          <T>Select a bot in the workshop</T>
+          <T>Select a bot in the temple</T>
         </p>
         <p>
           <T>Inspect active sessions, review approvals, or assign a new task directly.</T>
@@ -188,7 +368,7 @@ function ForgeMemberDetailContent({
   const threadAvailable = activeSession?.threadAvailable !== false;
 
   return (
-    <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 text-forge-ink">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-forge-ink">
       <div className="flex items-start gap-3">
         <div className="rounded-lg border border-forge-border bg-forge-bg p-1.5">
           <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={2} />
@@ -260,6 +440,12 @@ function ForgeMemberDetailContent({
           >
             <RefreshCwIcon />
             <T>Retry</T>
+          </Button>
+        ) : null}
+        {canDismissFromShrine && onDismissFromShrine ? (
+          <Button size="sm" variant="outline" onClick={() => onDismissFromShrine(member)}>
+            <EyeOffIcon />
+            <T>Dismiss from shrine</T>
           </Button>
         ) : null}
       </div>
@@ -373,10 +559,12 @@ function ForgeMemberDetailContent({
 
 export function ForgePage({
   projectName,
+  projectScopeKey,
   projectSelectorSlot,
   members,
   handoffs,
   syncState = "ready",
+  nowMs,
   initialSelectedMemberId = null,
   focusSession,
   initialViewMode = "room",
@@ -424,6 +612,110 @@ export function ForgePage({
   const selectedMember =
     listedMembers.find((member) => member.id === selectedMemberId) ?? listedMembers[0] ?? null;
   const resolvedSelectedId = selectedMember?.id ?? null;
+
+  const projectScope = projectScopeKey ?? projectName ?? "default";
+  const [dismissedState, setDismissedState] = useState<{
+    readonly scope: string;
+    readonly keys: ReadonlySet<string>;
+  }>(() => ({
+    scope: projectScope,
+    keys: loadDismissedErrorKeys(projectScope),
+  }));
+
+  if (dismissedState.scope !== projectScope) {
+    setDismissedState({
+      scope: projectScope,
+      keys: loadDismissedErrorKeys(projectScope),
+    });
+  }
+
+  const dismissedErrorKeys =
+    dismissedState.scope === projectScope
+      ? dismissedState.keys
+      : loadDismissedErrorKeys(projectScope);
+
+  const [liveNowMs, setLiveNowMs] = useState<number>(() => nowMs ?? Date.now());
+  const effectiveNowMs = nowMs ?? liveNowMs;
+
+  const activeErrorKeyList: string[] = [];
+  for (const member of activeMembers) {
+    const key = resolveMemberErrorDismissKey(member);
+    if (key !== null) {
+      activeErrorKeyList.push(key);
+    }
+  }
+  const activeErrorKeySignature = activeErrorKeyList.join("\u0000");
+  const activeErrorKeySet = new Set(activeErrorKeyList);
+  const canPruneDismissedKeys = syncState === "ready" && projectName !== null;
+
+  if (canPruneDismissedKeys && dismissedState.scope === projectScope) {
+    const filtered = new Set(
+      Array.from(dismissedState.keys).filter((key) => activeErrorKeySet.has(key)),
+    );
+    if (filtered.size !== dismissedState.keys.size) {
+      setDismissedState({ scope: projectScope, keys: filtered });
+    }
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes stale dismissed-error keys from localStorage when live member errors resolve or advance
+  useEffect(() => {
+    if (!canPruneDismissedKeys) {
+      return;
+    }
+    const activeKeys = new Set(
+      activeErrorKeySignature.length > 0 ? activeErrorKeySignature.split("\u0000") : [],
+    );
+    pruneDismissedErrorKeys(projectScope, activeKeys);
+  }, [activeErrorKeySignature, canPruneDismissedKeys, projectScope]);
+
+  const rosterSnapshot = reconcileSummonLayout({
+    members: activeMembers,
+    previous: null,
+    nowMs: effectiveNowMs,
+    reducedMotion: true,
+    dismissedErrorKeys,
+  });
+  const rosterNextExpiryMs = rosterSnapshot.nextExpiryMs;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Bot roster stage synchronized when a live completed grace period expires
+  useEffect(() => {
+    if (nowMs !== undefined || rosterNextExpiryMs === null) {
+      return;
+    }
+    const delayMs = resolveLiveExpiryDelayMs(activeMembers, dismissedErrorKeys);
+    const timer = window.setTimeout(
+      () => {
+        setLiveNowMs(Date.now());
+      },
+      Math.min(delayMs, MAX_TIMEOUT_MS),
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [activeMembers, dismissedErrorKeys, nowMs, rosterNextExpiryMs]);
+
+  const entityByMemberId = new Map<string, SummonEntityLayout>(
+    rosterSnapshot.entities.map((entity) => [entity.member.id, entity]),
+  );
+
+  const selectedVisualTarget =
+    selectedMember === null
+      ? null
+      : resolveTargetVisualState(selectedMember, effectiveNowMs, dismissedErrorKeys);
+  const canDismissSelectedFromShrine =
+    selectedMember !== null &&
+    selectedVisualTarget?.state === "SOUL_ORB" &&
+    selectedVisualTarget.orbVariant === "error" &&
+    resolveMemberErrorDismissKey(selectedMember) !== null;
+
+  function handleDismissFromShrine(member: ForgeSceneMember) {
+    const key = resolveMemberErrorDismissKey(member);
+    if (key === null) {
+      return;
+    }
+    const nextKeys = saveDismissedErrorKey(projectScope, key);
+    setDismissedState({ scope: projectScope, keys: nextKeys });
+  }
 
   const writeDisabled = syncState !== "ready";
   const emptyMode: "no_project" | "no_team" | null =
@@ -486,11 +778,12 @@ export function ForgePage({
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-forge-border bg-forge-surface px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <h1 className="text-sm font-bold tracking-wide text-forge-ember">
-            <T>The Forge</T>
+            <T>Ancient Temple</T>
           </h1>
           {projectSelectorSlot ?? (
             <span className="truncate rounded-md border border-forge-border bg-forge-bg px-2.5 py-1 text-xs font-medium text-forge-ink">
-              {projectName ?? gt("No project", { $context: "Forge header project placeholder" })}
+              {projectName ??
+                gt("No project", { $context: "Ancient Temple header project placeholder" })}
             </span>
           )}
           {syncState === "syncing" ? (
@@ -538,7 +831,7 @@ export function ForgePage({
             variant={viewMode === "room" ? "secondary" : "ghost"}
             onClick={() => handleSwitchViewMode("room")}
           >
-            <T>Workshop</T>
+            <T>Temple</T>
           </Button>
           <Button
             size="xs"
@@ -563,8 +856,12 @@ export function ForgePage({
               aria-pressed={soundEnabled}
               aria-label={
                 soundEnabled
-                  ? gt("Mute Forge sound effects", { $context: "Forge sound toggle" })
-                  : gt("Enable Forge sound effects", { $context: "Forge sound toggle" })
+                  ? gt("Mute Ancient Temple sound effects", {
+                      $context: "Ancient Temple sound toggle",
+                    })
+                  : gt("Enable Ancient Temple sound effects", {
+                      $context: "Ancient Temple sound toggle",
+                    })
               }
               onClick={handleToggleSound}
             >
@@ -575,7 +872,7 @@ export function ForgePage({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Settings", { $context: "Open app settings from Forge" })}
+            aria-label={gt("Settings", { $context: "Open app settings from Ancient Temple" })}
             onClick={onOpenSettings}
           >
             <SettingsIcon />
@@ -586,17 +883,30 @@ export function ForgePage({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           {viewMode === "room" ? (
-            <ForgeScene
-              members={activeMembers}
-              selectedMemberId={resolvedSelectedId}
-              reducedMotion={reducedMotion}
-              handoffs={handoffs}
-              onSelectMember={handleSelectMember}
-              onOpenTeamList={() => handleSwitchViewMode("list")}
-              emptyMode={emptyMode}
-              onEmptyAction={emptyMode === "no_project" ? onOpenProject : onOpenTeamConfig}
-              writeDisabled={writeDisabled}
-            />
+            <>
+              <ForgeScene
+                members={activeMembers}
+                selectedMemberId={resolvedSelectedId}
+                reducedMotion={reducedMotion}
+                handoffs={handoffs}
+                dismissedErrorKeys={dismissedErrorKeys}
+                {...(nowMs === undefined ? {} : { nowMs })}
+                onSelectMember={handleSelectMember}
+                onOpenTeamList={() => handleSwitchViewMode("list")}
+                emptyMode={emptyMode}
+                onEmptyAction={emptyMode === "no_project" ? onOpenProject : onOpenTeamConfig}
+                writeDisabled={writeDisabled}
+              />
+              {isNarrow && activeMembers.length > 0 ? (
+                <ForgeRosterPanel
+                  variant="strip"
+                  members={activeMembers}
+                  selectedMemberId={resolvedSelectedId}
+                  entityByMemberId={entityByMemberId}
+                  onSelect={handleSelectMember}
+                />
+              ) : null}
+            </>
           ) : (
             <section
               aria-label={gt("Team list", { $context: "Forge accessible team list region" })}
@@ -645,13 +955,24 @@ export function ForgePage({
         {!isNarrow ? (
           <aside
             aria-label={gt("Selected session", { $context: "Forge detail sidebar region" })}
-            className="flex w-80 shrink-0 flex-col border-s border-forge-border bg-forge-surface"
+            className="flex min-h-0 w-80 shrink-0 flex-col border-s border-forge-border bg-forge-surface"
           >
+            {activeMembers.length > 0 ? (
+              <ForgeRosterPanel
+                variant="sidebar"
+                members={activeMembers}
+                selectedMemberId={resolvedSelectedId}
+                entityByMemberId={entityByMemberId}
+                onSelect={handleSelectMember}
+              />
+            ) : null}
             <ForgeMemberDetailContent
               member={selectedMember}
               selectedSessionId={selectedSessionId}
               onSelectSessionId={selectSession}
               writeDisabled={writeDisabled}
+              canDismissFromShrine={canDismissSelectedFromShrine}
+              onDismissFromShrine={handleDismissFromShrine}
               onAssignMember={onAssignMember}
               onStopSession={onStopSession}
               onRetrySession={onRetrySession}
@@ -707,13 +1028,17 @@ export function ForgePage({
           onClick={() => handleSwitchViewMode(viewMode === "room" ? "list" : "room")}
         >
           <ListIcon />
-          {viewMode === "room" ? <T>Team list</T> : <T>Workshop</T>}
+          {viewMode === "room" ? <T>Team list</T> : <T>Temple</T>}
         </Button>
       </footer>
 
       {isNarrow ? (
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-          <SheetPopup data-forge-theme="" side="right" finalFocus={() => openerRef.current ?? true}>
+          <SheetPopup
+            data-forge-theme=""
+            side="right"
+            finalFocus={() => (openerRef.current?.isConnected ? openerRef.current : true)}
+          >
             <SheetHeader>
               <SheetTitle>{selectedMember?.name ?? gt("Selected session")}</SheetTitle>
               <SheetDescription>
@@ -726,6 +1051,8 @@ export function ForgePage({
               selectedSessionId={selectedSessionId}
               onSelectSessionId={selectSession}
               writeDisabled={writeDisabled}
+              canDismissFromShrine={canDismissSelectedFromShrine}
+              onDismissFromShrine={handleDismissFromShrine}
               onAssignMember={onAssignMember}
               onStopSession={onStopSession}
               onRetrySession={onRetrySession}
