@@ -67,7 +67,7 @@ const teamErrors = {
   model_unavailable: ["Model của bot hiện không khả dụng.", "The bot's model is unavailable."],
   request_conflict: ["Mã yêu cầu đã được sử dụng.", "The request ID is already in use."],
   assignment_not_found: ["Không tìm thấy việc đã giao.", "Assignment not found."],
-  persistence: ["Không thể lưu thay đổi Lò Rèn.", "Could not save the Forge change."],
+  persistence: ["Không thể lưu thay đổi Cổ Tự.", "Could not save the Ancient Temple change."],
 } as const satisfies Record<ForgeTeamError["code"], readonly [string, string]>;
 const workflowErrors = {
   workflow_not_found: ["Không tìm thấy luồng.", "Workflow not found."],
@@ -464,7 +464,7 @@ const workflowStopCommand = Command.make("stop", { ...flags, runId: runArgument 
 );
 
 const workflowCommand = Command.make("workflow").pipe(
-  Command.withDescription("Chạy và duyệt luồng Lò Rèn. Run and approve Forge workflows."),
+  Command.withDescription("Chạy và duyệt luồng Cổ Tự. Run and approve Ancient Temple workflows."),
   Command.withSubcommands([
     workflowListCommand,
     workflowPreviewCommand,

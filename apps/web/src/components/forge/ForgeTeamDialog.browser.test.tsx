@@ -42,7 +42,7 @@ const reviewer: ForgeMember = {
   archivedAt: null,
 };
 
-describe("Forge team configuration", () => {
+describe("Temple team configuration", () => {
   it("saves another bot on the same CLI with a separate role and sprite", async () => {
     const save = vi.fn(async (input: ForgeUpsertMemberInput): Promise<ForgeMember> => ({
       ...input,
@@ -72,12 +72,23 @@ describe("Forge team configuration", () => {
     }
     await using _screen = await render(<Team />);
     const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("heading", { name: "Temple team" })).toBeVisible();
     await userEvent.click(dialog.getByRole("button", { name: "Add bot" }));
     await userEvent.fill(dialog.getByRole("textbox", { name: "Bot name" }), "Bot thử nghiệm");
     await userEvent.fill(dialog.getByRole("textbox", { name: "Role", exact: true }), "Test");
     await dialog.getByRole("combobox", { name: "Provider" }).selectOptions(instanceId);
     await dialog.getByRole("combobox", { name: "Model" }).selectOptions("gpt-5.4");
-    await dialog.getByRole("combobox", { name: "Sprite" }).selectOptions("crystal");
+    const spriteSelect = dialog.getByRole("combobox", { name: "Sprite" });
+    await expect
+      .element(spriteSelect.getByRole("option", { name: "Destined One", exact: true }))
+      .toHaveAttribute("value", "iron");
+    await expect
+      .element(spriteSelect.getByRole("option", { name: "Taoist Sage", exact: true }))
+      .toHaveAttribute("value", "copper");
+    await expect
+      .element(spriteSelect.getByRole("option", { name: "Alchemist", exact: true }))
+      .toHaveAttribute("value", "crystal");
+    await spriteSelect.selectOptions("crystal");
     await userEvent.click(dialog.getByRole("button", { name: "Save bot" }));
     await expect.element(dialog.getByText("Bot thử nghiệm")).toBeVisible();
     await expect.element(dialog.getByText("Bot xem lại")).toBeVisible();

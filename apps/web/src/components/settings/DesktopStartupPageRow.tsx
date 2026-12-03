@@ -20,7 +20,7 @@ export function DesktopStartupPageRow() {
             setPage(event.currentTarget.value === "sessions" ? "sessions" : "forge")
           }
         >
-          <option value="forge">{gt("The Forge")}</option>
+          <option value="forge">{gt("Ancient Temple")}</option>
           <option value="sessions">{gt("Sessions")}</option>
         </select>
       }

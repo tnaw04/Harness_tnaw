@@ -1,8 +1,8 @@
 import {
-  AnvilIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  LandmarkIcon,
   SettingsIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -294,8 +294,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
         <>
           {isElectron ? (
             <SidebarUtilityItem
-              icon={<AnvilIcon />}
-              label={gt("The Forge")}
+              icon={<LandmarkIcon />}
+              label={gt("Ancient Temple")}
               onClick={handleForgeClick}
             />
           ) : null}

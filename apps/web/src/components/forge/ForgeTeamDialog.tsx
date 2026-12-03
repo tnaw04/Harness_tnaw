@@ -166,7 +166,7 @@ export function ForgeTeamDialog({
       <DialogPopup data-forge-theme="">
         <DialogHeader>
           <DialogTitle>
-            <T>Forge team</T>
+            <T>Temple team</T>
           </DialogTitle>
           <DialogDescription>
             <T>Set the CLI, model and role of each bot in this project.</T>
@@ -241,7 +241,7 @@ export function ForgeTeamDialog({
                 </p>
               ) : (
                 <p>
-                  <T>Could not update the Forge team.</T>
+                  <T>Could not update the Temple team.</T>
                 </p>
               )}
             </div>
@@ -346,13 +346,13 @@ export function ForgeTeamDialog({
                     }}
                   >
                     <option value="iron">
-                      <T>Iron bot</T>
+                      <T>Destined One</T>
                     </option>
                     <option value="copper">
-                      <T>Copper bot</T>
+                      <T>Taoist Sage</T>
                     </option>
                     <option value="crystal">
-                      <T>Crystal drone</T>
+                      <T>Alchemist</T>
                     </option>
                   </select>
                 </label>
