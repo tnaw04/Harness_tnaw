@@ -3,43 +3,107 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ForgePage } from "./ForgePage";
-import { ForgeScene } from "./ForgeScene";
+import { ForgePixelSprite, ForgeScene, ForgeSoulOrbIcon } from "./ForgeScene";
 import {
   MAX_VISIBLE_FORGE_STATIONS,
   createForgeDemoFixtures,
+  resolveMemberErrorDismissKey,
   type ForgeSceneMember,
 } from "./forgeSceneState";
 
-function makeTeamOfSize(count: number): ForgeSceneMember[] {
+const BASE_NOW_MS = Date.parse("2026-12-03T12:00:00.000Z");
+
+function makeTeamOfSize(
+  count: number,
+  status: ForgeSceneMember["status"] = "running",
+): ForgeSceneMember[] {
   const sprites = ["iron", "copper", "crystal"] as const;
   return Array.from({ length: count }, (_, index) => ({
     id: `member-${index + 1}`,
-    name: `Bot Lò Rèn ${index + 1}`,
+    name: `Bot Cổ Tự ${index + 1}`,
     roleLabel: index % 2 === 0 ? "Triển khai" : "Kiểm thử",
     instructions: "Giữ diff gọn",
     spriteId: sprites[index % sprites.length]!,
     providerLabel: index % 3 === 0 ? "Codex" : index % 3 === 1 ? "Claude" : "AGY",
     modelLabel: "default",
-    status: index === 0 ? "running" : "idle",
-    sessions: [],
-    activeSessionCount: index === 0 ? 1 : 0,
+    status,
+    sessions:
+      status === "idle"
+        ? []
+        : [
+            {
+              id: `session-${index + 1}`,
+              threadId: `thread-${index + 1}`,
+              title: `Nhiệm vụ ${index + 1}`,
+              goal: "Thực thi tác vụ",
+              status,
+              updatedAt: "2026-12-03T11:59:50.000Z",
+            },
+          ],
+    activeSessionCount: status === "running" ? 1 : 0,
   }));
 }
 
 describe("ForgeScene and ForgePage", () => {
-  it("renders three distinct pixel sprites with accessible labels and supports keyboard selection", async () => {
+  it("frames ForgePixelSprite at 32px/48px and ForgeSoulOrbIcon at 16px across variants", async () => {
+    await using screen = await render(
+      <div>
+        <ForgePixelSprite spriteId="iron" frame={2} scale={1} />
+        <ForgePixelSprite spriteId="copper" frame={3} scale={2} />
+        <ForgeSoulOrbIcon variant="attention" />
+        <ForgeSoulOrbIcon variant="waiting" />
+        <ForgeSoulOrbIcon variant="error" />
+      </div>,
+      { router: "/forge" },
+    );
+
+    const iron = screen.container.querySelector<HTMLElement>('[data-sprite-id="iron"]');
+    const ironImg = iron?.querySelector("img");
+    expect(iron?.style.width).toBe("32px");
+    expect(ironImg?.style.width).toBe("128px");
+    expect(ironImg?.style.transform).toBe("translateX(-64px)");
+
+    const copper = screen.container.querySelector<HTMLElement>('[data-sprite-id="copper"]');
+    const copperImg = copper?.querySelector("img");
+    expect(copper?.style.width).toBe("48px");
+    expect(copperImg?.style.width).toBe("192px");
+    expect(copperImg?.style.transform).toBe("translateX(-144px)");
+
+    const orbs = Array.from(
+      screen.container.querySelectorAll<HTMLElement>("[data-soul-orb-variant]"),
+    );
+    expect(orbs.map((el) => el.dataset.soulOrbVariant)).toEqual(["attention", "waiting", "error"]);
+    expect(orbs.map((el) => el.querySelector("img")?.style.transform)).toEqual([
+      "translateX(0px)",
+      "translateX(-16px)",
+      "translateX(-32px)",
+    ]);
+  });
+
+  it("renders three distinct active archetypes with ACTIVE state and supports keyboard Enter selection", async () => {
     const fixtures = createForgeDemoFixtures();
+    const runningMembers = fixtures.members.map((member) => ({
+      ...member,
+      status: "running" as const,
+      activeSessionCount: 1,
+    }));
     const onSelectMember = vi.fn();
     await using screen = await render(
       <ForgeScene
-        members={fixtures.members}
-        selectedMemberId={fixtures.members[0]!.id}
+        members={runningMembers}
+        selectedMemberId={runningMembers[0]!.id}
         reducedMotion={false}
         handoffs={fixtures.handoffs}
+        nowMs={BASE_NOW_MS}
         onSelectMember={onSelectMember}
       />,
       { router: "/forge" },
     );
+
+    const canvas = screen.container.querySelector("canvas");
+    expect(canvas?.getAttribute("width")).toBe("384");
+    expect(canvas?.getAttribute("height")).toBe("216");
+    expect(canvas?.getAttribute("aria-label")).toBe("Ancient Temple pixel sanctuary scene");
 
     const ironSprite = screen.container.querySelector('[data-sprite-id="iron"]');
     const copperSprite = screen.container.querySelector('[data-sprite-id="copper"]');
@@ -48,44 +112,321 @@ describe("ForgeScene and ForgePage", () => {
     expect(copperSprite).not.toBeNull();
     expect(crystalSprite).not.toBeNull();
 
-    const firstBot = screen.getByRole("button", { name: /Codex sắt/i });
-    const secondBot = screen.getByRole("button", { name: /Claude đồng/i });
+    const activeButtons = screen.container.querySelectorAll('[data-visual-state="ACTIVE"]');
+    expect(activeButtons).toHaveLength(3);
+
+    const firstBot = screen.getByRole("button", { name: /Thiên Mệnh Nhân · Codex/i });
+    const secondBot = screen.getByRole("button", { name: /Đạo Sĩ · Claude/i });
     await expect.element(firstBot).toHaveAttribute("aria-pressed", "true");
+    await expect.element(firstBot).toHaveAttribute("data-visual-state", "ACTIVE");
 
     (secondBot.element() as HTMLElement).focus();
     await expect.element(secondBot).toHaveFocus();
     await userEvent.keyboard("{Enter}");
-    expect(onSelectMember).toHaveBeenCalledWith(fixtures.members[1]!.id, expect.anything());
+    expect(onSelectMember).toHaveBeenCalledWith(runningMembers[1]!.id, expect.anything());
   });
 
-  it("keeps room and team list synchronized on the same selected member", async () => {
-    await page.viewport(1280, 800);
-    const fixtures = createForgeDemoFixtures();
+  it("renders 6 main stations and 4 clickable overflow clones when 10 bots run simultaneously", async () => {
+    const members = makeTeamOfSize(MAX_VISIBLE_FORGE_STATIONS + 4, "running");
+    const onSelectMember = vi.fn();
     await using screen = await render(
-      <ForgePage
-        projectName="Harness_tnaw"
-        members={fixtures.members}
-        handoffs={fixtures.handoffs}
+      <ForgeScene
+        members={members}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={onSelectMember}
       />,
       { router: "/forge" },
     );
 
-    const claudeRoomButton = screen.getByRole("button", { name: /^Claude đồng/i });
-    await userEvent.click(claudeRoomButton);
-    await expect.element(claudeRoomButton).toHaveAttribute("aria-pressed", "true");
+    expect(screen.container.querySelector('[data-slot="forge-overflow-cluster"]')).toBeNull();
+    expect(screen.container.querySelectorAll('[data-is-clone="false"]')).toHaveLength(6);
 
-    const listToggle = screen.getByRole("button", { name: /Team list|Danh sách đội/i }).first();
-    await userEvent.click(listToggle);
+    const cloneButtons = Array.from(
+      screen.container.querySelectorAll<HTMLButtonElement>('[data-is-clone="true"]'),
+    );
+    expect(cloneButtons).toHaveLength(4);
 
-    const agyRow = screen.getByRole("button", { name: /^AGY pha lê/i });
-    await userEvent.click(agyRow);
-    await expect.element(agyRow).toHaveAttribute("aria-pressed", "true");
+    for (const cloneButton of cloneButtons) {
+      expect(cloneButton.getAttribute("data-visual-state")).toBe("ACTIVE");
+      expect(cloneButton.getAttribute("aria-label")).toMatch(/Clone|Phân thân/i);
+    }
 
-    const roomToggle = screen.getByRole("button", { name: /Workshop|Phòng/i }).first();
-    await userEvent.click(roomToggle);
-    await expect
-      .element(screen.getByRole("button", { name: /^AGY pha lê/i }))
-      .toHaveAttribute("aria-pressed", "true");
+    const firstClone = cloneButtons[0]!;
+    await userEvent.click(firstClone);
+    expect(onSelectMember).toHaveBeenCalledWith(firstClone.dataset.memberId, expect.anything());
+  });
+
+  it("renders awaiting_approval, waiting_subtask, and error as SOUL_ORB while hiding idle bots as DORMANT", async () => {
+    const fixtures = createForgeDemoFixtures();
+    const waitingMember: ForgeSceneMember = {
+      id: "demo-waiting-bot",
+      name: "Sa Tăng · Chờ nhánh",
+      roleLabel: "Phối hợp",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "waiting_subtask",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "wait-session-1",
+          threadId: "thread-wait-1",
+          title: "Chờ nhánh phụ",
+          goal: "Đợi bot khác",
+          status: "waiting_subtask",
+          updatedAt: "2026-12-03T11:58:00.000Z",
+        },
+      ],
+    };
+    const errorMember: ForgeSceneMember = {
+      id: "demo-error-bot",
+      name: "Bạch Cốt · Lỗi",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "crystal",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "err-session-1",
+          threadId: "thread-err-1",
+          title: "Chạy test",
+          goal: "Kiểm tra",
+          status: "error",
+          updatedAt: "2026-12-03T11:55:00.000Z",
+        },
+      ],
+    };
+    const onSelectMember = vi.fn();
+    await using screen = await render(
+      <ForgeScene
+        members={[...fixtures.members, waitingMember, errorMember]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={onSelectMember}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(screen.container.querySelectorAll('[data-visual-state="ACTIVE"]')).toHaveLength(1);
+    const attentionOrb = screen.container.querySelector(
+      '[data-visual-state="SOUL_ORB"][data-orb-variant="attention"]',
+    );
+    const waitingOrb = screen.container.querySelector(
+      '[data-visual-state="SOUL_ORB"][data-orb-variant="waiting"]',
+    );
+    const errorOrb = screen.container.querySelector(
+      '[data-visual-state="SOUL_ORB"][data-orb-variant="error"]',
+    );
+    expect(attentionOrb).not.toBeNull();
+    expect(waitingOrb).not.toBeNull();
+    expect(errorOrb).not.toBeNull();
+    expect(attentionOrb?.querySelector('[data-soul-orb-variant="attention"]')).not.toBeNull();
+    expect(waitingOrb?.querySelector('[data-soul-orb-variant="waiting"]')).not.toBeNull();
+    expect(errorOrb?.querySelector('[data-soul-orb-variant="error"]')).not.toBeNull();
+    expect(screen.container.querySelector('[data-member-id="demo-crystal-agy"]')).toBeNull();
+
+    await userEvent.click(errorOrb as HTMLElement);
+    expect(onSelectMember).toHaveBeenCalledWith(errorMember.id, expect.anything());
+  });
+
+  it("transitions idle -> SUMMONING -> ACTIVE and expires completed after 30s using deterministic nowMs", async () => {
+    const idleBot: ForgeSceneMember = {
+      id: "summon-bot",
+      name: "Ngộ Không",
+      roleLabel: "Triển khai",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "idle",
+      activeSessionCount: 0,
+      sessions: [],
+    };
+    await using screen = await render(
+      <ForgeScene
+        members={[idleBot]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={() => undefined}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(screen.container.querySelector('[data-member-id="summon-bot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
+
+    const runningBot: ForgeSceneMember = {
+      ...idleBot,
+      status: "running",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "s-run",
+          threadId: "t-run",
+          title: "Chạy",
+          goal: "Code",
+          status: "running",
+          updatedAt: "2026-12-03T12:00:01.000Z",
+        },
+      ],
+    };
+
+    await screen.rerender(
+      <ForgeScene
+        members={[runningBot]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 1_000}
+        onSelectMember={() => undefined}
+      />,
+    );
+    expect(
+      screen.container
+        .querySelector('[data-member-id="summon-bot"]')
+        ?.getAttribute("data-visual-state"),
+    ).toBe("SUMMONING");
+
+    await screen.rerender(
+      <ForgeScene
+        members={[runningBot]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 1_800}
+        onSelectMember={() => undefined}
+      />,
+    );
+    expect(
+      screen.container
+        .querySelector('[data-member-id="summon-bot"]')
+        ?.getAttribute("data-visual-state"),
+    ).toBe("ACTIVE");
+
+    const completedBot: ForgeSceneMember = {
+      ...runningBot,
+      status: "completed",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "s-run",
+          threadId: "t-run",
+          title: "Chạy",
+          goal: "Code",
+          status: "completed",
+          updatedAt: "2026-12-03T12:00:02.000Z",
+        },
+      ],
+    };
+    await screen.rerender(
+      <ForgeScene
+        members={[completedBot]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 5_000}
+        onSelectMember={() => undefined}
+      />,
+    );
+    expect(
+      screen.container
+        .querySelector('[data-member-id="summon-bot"]')
+        ?.getAttribute("data-visual-state"),
+    ).toBe("ACTIVE");
+
+    await screen.rerender(
+      <ForgeScene
+        members={[completedBot]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 32_600}
+        onSelectMember={() => undefined}
+      />,
+    );
+    expect(screen.container.querySelector('[data-member-id="summon-bot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).toBeNull();
+
+    await screen.rerender(
+      <ForgeScene
+        members={[completedBot]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 33_200}
+        onSelectMember={() => undefined}
+      />,
+    );
+    expect(screen.container.querySelector('[data-member-id="summon-bot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
+  });
+
+  it("shows bottom dormant hint when members exist and every bot is DORMANT", async () => {
+    const dormantTeam = makeTeamOfSize(3, "idle");
+    await using screen = await render(
+      <ForgeScene
+        members={dormantTeam}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={() => undefined}
+      />,
+      { router: "/forge" },
+    );
+
+    const hint = screen.container.querySelector('[data-slot="temple-dormant-hint"]');
+    expect(hint).not.toBeNull();
+    await expect.element(page.elementLocator(hint!)).toBeVisible();
+  });
+
+  it("keeps multi-session bots ACTIVE with an attention badge when running and awaiting approval together", async () => {
+    const multiSessionMember: ForgeSceneMember = {
+      id: "multi-bot",
+      name: "Đa Phiên Tôn Giả",
+      roleLabel: "Điều phối",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "awaiting_approval",
+      activeSessionCount: 2,
+      sessions: [
+        {
+          id: "s-run",
+          threadId: "t-run",
+          title: "Luồng chạy",
+          goal: "Đang chạy",
+          status: "running",
+          updatedAt: "2026-12-03T11:59:50.000Z",
+        },
+        {
+          id: "s-wait",
+          threadId: "t-wait",
+          title: "Luồng duyệt",
+          goal: "Chờ duyệt",
+          status: "awaiting_approval",
+          updatedAt: "2026-12-03T11:59:55.000Z",
+        },
+      ],
+    };
+
+    await using screen = await render(
+      <ForgeScene
+        members={[multiSessionMember]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={() => undefined}
+      />,
+      { router: "/forge" },
+    );
+
+    const entity = screen.container.querySelector('[data-member-id="multi-bot"]');
+    expect(entity?.getAttribute("data-visual-state")).toBe("ACTIVE");
+    expect(screen.container.querySelector('[data-slot="temple-attention-badge"]')).not.toBeNull();
   });
 
   it("uses static sprite frames and static handoff cue when reducedMotion is enabled", async () => {
@@ -93,6 +434,7 @@ describe("ForgeScene and ForgePage", () => {
     const runningMembers = fixtures.members.map((member) => ({
       ...member,
       status: "running" as const,
+      activeSessionCount: 1,
     }));
     const liveHandoffs = fixtures.handoffs.map((handoff) => ({ ...handoff, live: true }));
 
@@ -102,6 +444,7 @@ describe("ForgeScene and ForgePage", () => {
         selectedMemberId={runningMembers[0]!.id}
         reducedMotion={true}
         handoffs={liveHandoffs}
+        nowMs={BASE_NOW_MS}
         onSelectMember={() => undefined}
       />,
       { router: "/forge" },
@@ -116,22 +459,78 @@ describe("ForgeScene and ForgePage", () => {
     expect(screen.container.querySelector('[data-handoff-mode="static"]')).not.toBeNull();
   });
 
-  it("groups members past station capacity into an overflow cluster that opens the full list", async () => {
-    await page.viewport(1280, 800);
-    const members = makeTeamOfSize(MAX_VISIBLE_FORGE_STATIONS + 4);
+  it("hides dismissed error SOUL_ORBs immediately when dismissedErrorKeys matches", async () => {
+    const errorMember: ForgeSceneMember = {
+      id: "err-bot",
+      name: "Ngộ Lỗi",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "err-1",
+          threadId: "thread-err-1",
+          title: "Lỗi kết nối",
+          goal: "Kiểm tra",
+          status: "error",
+          updatedAt: "2026-12-03T11:58:00.000Z",
+        },
+      ],
+    };
+    const dismissKey = resolveMemberErrorDismissKey(errorMember)!;
+
     await using screen = await render(
-      <ForgePage projectName="Harness_tnaw" members={members} handoffs={[]} />,
+      <ForgeScene
+        members={[errorMember]}
+        selectedMemberId={null}
+        reducedMotion={true}
+        dismissedErrorKeys={new Set([dismissKey])}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={() => undefined}
+      />,
       { router: "/forge" },
     );
 
-    const overflowButton = screen.getByRole("button", { name: /\+4/i });
-    await expect.element(overflowButton).toBeVisible();
-    await userEvent.click(overflowButton);
+    expect(screen.container.querySelector('[data-member-id="err-bot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
+  });
 
-    const tenthBot = screen.getByRole("button", { name: /^Bot Lò Rèn 10/i });
-    await expect.element(tenthBot).toBeVisible();
-    await userEvent.click(tenthBot);
-    await expect.element(tenthBot).toHaveAttribute("aria-pressed", "true");
+  it("keeps room and team list synchronized on the same selected member", async () => {
+    await page.viewport(1280, 800);
+    const fixtures = createForgeDemoFixtures();
+    await using screen = await render(
+      <ForgePage
+        projectName="Harness_tnaw"
+        members={fixtures.members}
+        handoffs={fixtures.handoffs}
+      />,
+      { router: "/forge" },
+    );
+
+    const claudeOrbButton = screen.getByRole("button", { name: /^Đạo Sĩ · Claude/i });
+    await userEvent.click(claudeOrbButton);
+    await expect.element(claudeOrbButton).toHaveAttribute("aria-pressed", "true");
+
+    const listToggle = screen.getByRole("button", { name: /Team list|Danh sách đội/i }).first();
+    await userEvent.click(listToggle);
+
+    const agyRow = screen.getByRole("button", { name: /^Luyện Đan Sư · AGY/i });
+    await userEvent.click(agyRow);
+    await expect.element(agyRow).toHaveAttribute("aria-pressed", "true");
+
+    const codexRow = screen.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex ·/i });
+    await userEvent.click(codexRow);
+    await expect.element(codexRow).toHaveAttribute("aria-pressed", "true");
+
+    const roomToggle = screen.getByRole("button", { name: /Workshop|Phòng/i }).first();
+    await userEvent.click(roomToggle);
+    await expect
+      .element(screen.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex ·/i }))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   it("opens details in a narrow drawer, closes with Escape, and restores focus to the opener", async () => {
@@ -146,15 +545,15 @@ describe("ForgeScene and ForgePage", () => {
       { router: "/forge" },
     );
 
-    const agyButton = screen.getByRole("button", { name: /^AGY pha lê/i });
-    await userEvent.click(agyButton);
+    const claudeOrbButton = screen.getByRole("button", { name: /^Đạo Sĩ · Claude/i });
+    await userEvent.click(claudeOrbButton);
 
     const drawer = page.getByRole("dialog");
     await expect.element(drawer).toBeVisible();
 
     await userEvent.keyboard("{Escape}");
     await expect.element(drawer).not.toBeInTheDocument();
-    await expect.element(agyButton).toHaveFocus();
+    await expect.element(claudeOrbButton).toHaveFocus();
   });
 
   it("shows empty project/team states and disables write controls when disconnected", async () => {
@@ -257,7 +656,7 @@ describe("ForgeScene and ForgePage", () => {
       />,
       { router: "/forge" },
     );
-    const archivedBot = screen.getByRole("button", { name: /^Codex sắt/u });
+    const archivedBot = screen.getByRole("button", { name: /^Thiên Mệnh Nhân · Codex/u });
     await expect.element(archivedBot).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Team list" }).first());
     await userEvent.click(archivedBot);

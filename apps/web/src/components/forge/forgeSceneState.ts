@@ -6,8 +6,6 @@ import {
 
 export type ForgeSpriteId = "iron" | "copper" | "crystal";
 
-export type ForgeStationKind = "anvil" | "scribe" | "crystal" | "alcove";
-
 export type AgentVisualState = "DORMANT" | "SUMMONING" | "ACTIVE" | "DISMISSING" | "SOUL_ORB";
 
 export type SoulOrbVariant = "attention" | "waiting" | "error";
@@ -103,104 +101,12 @@ export interface ForgeHandoffPoint {
   readonly yPercent: number;
 }
 
-export interface TempleActiveHandoffCue {
+export interface ForgeActiveHandoffCue {
   readonly handoff: ForgeSceneHandoff;
   readonly mode: "scroll" | "static" | "feed-only";
   readonly fromPoint: ForgeHandoffPoint | null;
   readonly toPoint: ForgeHandoffPoint | null;
 }
-
-// Temporary legacy types retained until Task 3 migrates ForgeScene.tsx to reconcileSummonLayout
-export interface ForgeStationSlot {
-  readonly id: string;
-  readonly kind: ForgeStationKind;
-  readonly tileCol: number;
-  readonly tileRow: number;
-  readonly propCol: number;
-  readonly propRow: number;
-  readonly leftPercent: number;
-  readonly topPercent: number;
-}
-
-export interface PlacedForgeMember {
-  readonly member: ForgeSceneMember;
-  readonly station: ForgeStationSlot;
-}
-
-export interface ForgeStationLayout {
-  readonly placed: readonly PlacedForgeMember[];
-  readonly overflow: readonly ForgeSceneMember[];
-}
-
-export interface ForgeActiveHandoffCue {
-  readonly handoff: ForgeSceneHandoff;
-  readonly mode: "scroll" | "static" | "feed-only";
-  readonly fromStation: ForgeStationSlot | null;
-  readonly toStation: ForgeStationSlot | null;
-}
-
-const FORGE_STATION_SLOTS: readonly ForgeStationSlot[] = [
-  {
-    id: "station-anvil",
-    kind: "anvil",
-    tileCol: 4,
-    tileRow: 6,
-    propCol: 5,
-    propRow: 7,
-    leftPercent: 22.5,
-    topPercent: 58,
-  },
-  {
-    id: "station-scribe",
-    kind: "scribe",
-    tileCol: 14,
-    tileRow: 5,
-    propCol: 14,
-    propRow: 6,
-    leftPercent: 72.5,
-    topPercent: 48,
-  },
-  {
-    id: "station-crystal",
-    kind: "crystal",
-    tileCol: 15,
-    tileRow: 9,
-    propCol: 16,
-    propRow: 9,
-    leftPercent: 75,
-    topPercent: 80,
-  },
-  {
-    id: "station-alcove-west",
-    kind: "alcove",
-    tileCol: 3,
-    tileRow: 9,
-    propCol: 2,
-    propRow: 9,
-    leftPercent: 18,
-    topPercent: 82,
-  },
-  {
-    id: "station-alcove-center",
-    kind: "alcove",
-    tileCol: 9,
-    tileRow: 8,
-    propCol: 9,
-    propRow: 9,
-    leftPercent: 48,
-    topPercent: 76,
-  },
-  {
-    id: "station-alcove-north",
-    kind: "alcove",
-    tileCol: 9,
-    tileRow: 5,
-    propCol: 10,
-    propRow: 5,
-    leftPercent: 48,
-    topPercent: 46,
-  },
-] as const;
 
 export const MAX_VISIBLE_FORGE_STATIONS = TEMPLE_MAP_CONFIG.workSlots.length;
 
@@ -210,7 +116,6 @@ export const FORGE_SPRITE_CATALOG: Readonly<
     {
       readonly id: ForgeSpriteId;
       readonly preferredRole: TempleWorkSlotRole;
-      readonly preferredStation: ForgeStationKind;
       readonly accentHex: string;
       readonly suggestedCli: string;
     }
@@ -219,22 +124,19 @@ export const FORGE_SPRITE_CATALOG: Readonly<
   iron: {
     id: "iron",
     preferredRole: "code",
-    preferredStation: "anvil",
-    accentHex: "#74D6D0",
+    accentHex: "#5CE0C8",
     suggestedCli: "Codex",
   },
   copper: {
     id: "copper",
     preferredRole: "read",
-    preferredStation: "scribe",
-    accentHex: "#DE975F",
+    accentHex: "#F0A35C",
     suggestedCli: "Claude",
   },
   crystal: {
     id: "crystal",
     preferredRole: "run",
-    preferredStation: "crystal",
-    accentHex: "#C6A2F4",
+    accentHex: "#B996F7",
     suggestedCli: "AGY",
   },
 };
@@ -422,10 +324,14 @@ function findLatestSession(
   for (let index = 1; index < sessions.length; index += 1) {
     const candidate = sessions[index]!;
     const candidateMs = parseTimestampMs(candidate.updatedAt);
-    const isNewer =
-      latestMs !== null && candidateMs !== null
-        ? candidateMs > latestMs
-        : candidate.updatedAt > latest.updatedAt;
+    let isNewer = false;
+    if (latestMs !== null && candidateMs !== null) {
+      isNewer = candidateMs > latestMs;
+    } else if (candidateMs !== null && latestMs === null) {
+      isNewer = true;
+    } else if (candidateMs === null && latestMs === null) {
+      isNewer = candidate.updatedAt > latest.updatedAt;
+    }
     if (isNewer) {
       latest = candidate;
       latestMs = candidateMs;
@@ -940,61 +846,7 @@ export function resolveAggregatedMemberStatus(
     }
   }
 
-  let latest = sessions[0]!;
-  for (let index = 1; index < sessions.length; index += 1) {
-    const candidate = sessions[index]!;
-    if (candidate.updatedAt > latest.updatedAt) {
-      latest = candidate;
-    }
-  }
-  return latest.status;
-}
-
-// Temporary legacy allocator retained until Task 3 migrates ForgeScene.tsx
-export function assignMembersToStations(
-  members: readonly ForgeSceneMember[],
-  maxVisible: number = MAX_VISIBLE_FORGE_STATIONS,
-): ForgeStationLayout {
-  const activeMembers = members.filter((member) => member.archivedAt == null);
-  const slotCapacity = Math.min(maxVisible, FORGE_STATION_SLOTS.length);
-  const availableSlots = FORGE_STATION_SLOTS.slice(0, slotCapacity);
-  const assignedBySlot = new Map<string, ForgeSceneMember>();
-  const unplacedVisible: ForgeSceneMember[] = [];
-
-  for (const member of activeMembers) {
-    if (assignedBySlot.size + unplacedVisible.length >= slotCapacity) {
-      break;
-    }
-    const preferredKind = FORGE_SPRITE_CATALOG[member.spriteId].preferredStation;
-    const preferredSlot = availableSlots.find(
-      (slot) => slot.kind === preferredKind && !assignedBySlot.has(slot.id),
-    );
-    if (preferredSlot) {
-      assignedBySlot.set(preferredSlot.id, member);
-    } else {
-      unplacedVisible.push(member);
-    }
-  }
-
-  for (const member of unplacedVisible) {
-    const freeSlot = availableSlots.find((slot) => !assignedBySlot.has(slot.id));
-    if (freeSlot) {
-      assignedBySlot.set(freeSlot.id, member);
-    }
-  }
-
-  const placedIds = new Set<string>();
-  const placed: PlacedForgeMember[] = [];
-  for (const slot of availableSlots) {
-    const member = assignedBySlot.get(slot.id);
-    if (member) {
-      placed.push({ member, station: slot });
-      placedIds.add(member.id);
-    }
-  }
-
-  const overflow = activeMembers.filter((member) => !placedIds.has(member.id));
-  return { placed, overflow };
+  return findLatestSession(sessions)?.status ?? "idle";
 }
 
 export function resolveSceneSpriteFrame(
@@ -1068,12 +920,12 @@ function findVisibleHandoffPoint(
   return { xPercent: entity.xPercent, yPercent: entity.yPercent };
 }
 
-export function resolveTempleHandoffCue(
+export function resolveActiveHandoffCue(
   handoffs: readonly ForgeSceneHandoff[],
   seenHandoffIds: ReadonlySet<string>,
   entities: readonly SummonEntityLayout[],
   reducedMotion: boolean,
-): TempleActiveHandoffCue | null {
+): ForgeActiveHandoffCue | null {
   const latest = pickLatestUnseenLiveHandoff(handoffs, seenHandoffIds);
   if (!latest) {
     return null;
@@ -1099,44 +951,6 @@ export function resolveTempleHandoffCue(
   };
 }
 
-// Temporary legacy handoff resolver retained until Task 3 migrates ForgeScene.tsx
-export function resolveActiveHandoffCue(
-  handoffs: readonly ForgeSceneHandoff[],
-  seenHandoffIds: ReadonlySet<string>,
-  placed: readonly PlacedForgeMember[],
-  reducedMotion: boolean,
-): ForgeActiveHandoffCue | null {
-  const latest = pickLatestUnseenLiveHandoff(handoffs, seenHandoffIds);
-  if (!latest) {
-    return null;
-  }
-
-  const fromStation =
-    latest.sourceMemberId === null
-      ? null
-      : (placed.find((item) => item.member.id === latest.sourceMemberId)?.station ?? null);
-  const toStation =
-    latest.targetMemberId === null
-      ? null
-      : (placed.find((item) => item.member.id === latest.targetMemberId)?.station ?? null);
-
-  if (fromStation === null || toStation === null) {
-    return {
-      handoff: latest,
-      mode: "feed-only",
-      fromStation,
-      toStation,
-    };
-  }
-
-  return {
-    handoff: latest,
-    mode: reducedMotion ? "static" : "scroll",
-    fromStation,
-    toStation,
-  };
-}
-
 // oxlint-disable t3code/no-untranslated-copy -- user-authored sample fixture names and goals stay verbatim across UI locales
 export function createForgeDemoFixtures(): {
   readonly members: readonly ForgeSceneMember[];
@@ -1145,7 +959,7 @@ export function createForgeDemoFixtures(): {
   const members: readonly ForgeSceneMember[] = [
     {
       id: "demo-iron-codex",
-      name: "Codex sắt",
+      name: "Thiên Mệnh Nhân · Codex",
       roleLabel: "Rà soát & thiết kế",
       instructions: "Kiểm tra diff, hợp đồng RPC và edge case trước khi bàn giao.",
       spriteId: "iron",
@@ -1157,8 +971,8 @@ export function createForgeDemoFixtures(): {
         {
           id: "assign-demo-1",
           threadId: "thread-demo-codex",
-          title: "Soát kế hoạch Lò Rèn",
-          goal: "Rà soát bố cục phòng pixel và chuyển brief sang bot triển khai.",
+          title: "Soát kế hoạch Cổ Tự",
+          goal: "Rà soát bố cục sân Cổ Tự 16:9 và chuyển brief sang bot triển khai.",
           status: "running",
           updatedAt: "2026-11-30T01:40:00.000Z",
           hasDiff: true,
@@ -1167,7 +981,7 @@ export function createForgeDemoFixtures(): {
     },
     {
       id: "demo-copper-claude",
-      name: "Claude đồng",
+      name: "Đạo Sĩ · Claude",
       roleLabel: "Triển khai tính năng",
       instructions: "Viết mã sạch theo TDD và cập nhật đầy đủ chuỗi tiếng Việt/English.",
       spriteId: "copper",
@@ -1180,7 +994,7 @@ export function createForgeDemoFixtures(): {
           id: "assign-demo-2",
           threadId: "thread-demo-claude",
           title: "Dựng thành phần ForgeScene",
-          goal: "Hoàn thiện canvas pixel và khung chi tiết phiên.",
+          goal: "Hoàn thiện sân Cổ Tự 16:9 và hiệu ứng triệu hồi.",
           status: "awaiting_approval",
           updatedAt: "2026-11-30T01:42:00.000Z",
           hasDiff: true,
@@ -1190,7 +1004,7 @@ export function createForgeDemoFixtures(): {
     },
     {
       id: "demo-crystal-agy",
-      name: "AGY pha lê",
+      name: "Luyện Đan Sư · AGY",
       roleLabel: "Chạy kiểm thử & nghiệm thu",
       instructions: "Kiểm tra trạng thái hồi phục, phím tắt và tương phản giao diện.",
       spriteId: "crystal",
@@ -1208,11 +1022,11 @@ export function createForgeDemoFixtures(): {
       sequence: 1,
       sourceMemberId: "demo-iron-codex",
       targetMemberId: "demo-copper-claude",
-      sourceLabel: "Codex sắt",
-      targetLabel: "Claude đồng",
+      sourceLabel: "Thiên Mệnh Nhân · Codex",
+      targetLabel: "Đạo Sĩ · Claude",
       sourceThreadId: "thread-demo-codex",
       targetThreadId: "thread-demo-claude",
-      goalSummary: "Chuyển đặc tả phòng Lò Rèn sang bước triển khai",
+      goalSummary: "Chuyển đặc tả sân Cổ Tự sang bước triển khai",
       status: "completed",
       createdAt: "2026-11-30T01:41:00.000Z",
       live: false,

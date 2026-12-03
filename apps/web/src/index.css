@@ -287,20 +287,20 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-sidebar-row-active: var(--sidebar-row-active);
   --color-sidebar-row-selected: var(--sidebar-row-selected);
   --color-sidebar-border: var(--contrast-sidebar-border);
-  --color-forge-bg: #141316;
-  --color-forge-surface: #24232b;
-  --color-forge-surface-raised: #32303c;
-  --color-forge-surface-deep: #1a1920;
-  --color-forge-border: #52505d;
-  --color-forge-ink: #f4ebdd;
-  --color-forge-ink-muted: #d7cebe;
-  --color-forge-ink-subtle: #bfb6a6;
-  --color-forge-ember: #f2ac61;
-  --color-forge-iron: #74d6d0;
-  --color-forge-copper: #de975f;
-  --color-forge-crystal: #c6a2f4;
-  --color-forge-danger: #e05a5a;
-  --color-forge-danger-ink: #ffb4b4;
+  --color-forge-bg: #121417;
+  --color-forge-surface: #1d2125;
+  --color-forge-surface-raised: #272d32;
+  --color-forge-surface-deep: #171a1d;
+  --color-forge-border: #485156;
+  --color-forge-ink: #f3ebdc;
+  --color-forge-ink-muted: #cfc7b8;
+  --color-forge-ink-subtle: #b8b0a0;
+  --color-forge-ember: #e8b85a;
+  --color-forge-iron: #5ce0c8;
+  --color-forge-copper: #f0a35c;
+  --color-forge-crystal: #b996f7;
+  --color-forge-danger: #d95b50;
+  --color-forge-danger-ink: #ffb5ad;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -782,8 +782,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 
   .forge-room-grid {
-    width: min(100cqw, calc(100cqh * 5 / 3));
-    aspect-ratio: 5 / 3;
+    width: min(100cqw, calc(100cqh * 16 / 9));
+    aspect-ratio: 16 / 9;
   }
 
   /* AnimatedHeight owns resizing for its contents. Nested collapsibles must

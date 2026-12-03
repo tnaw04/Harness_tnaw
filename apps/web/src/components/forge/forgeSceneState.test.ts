@@ -9,13 +9,13 @@ import {
   SUMMONING_DURATION_MS,
   createForgeDemoFixtures,
   reconcileSummonLayout,
+  resolveActiveHandoffCue,
   resolveAggregatedMemberStatus,
   resolveMemberAuraHex,
   resolveMemberErrorDismissKey,
   resolveSceneSpriteFrame,
   resolveSoulOrbIconIndex,
   resolveTargetVisualState,
-  resolveTempleHandoffCue,
   type ForgeMemberSessionItem,
   type ForgeSceneHandoff,
   type ForgeSceneMember,
@@ -107,6 +107,32 @@ describe("forgeSceneState", () => {
       ).toBe("error");
 
       expect(resolveAggregatedMemberStatus([])).toBe("idle");
+    });
+
+    it("prefers a valid parsed timestamp over a malformed timestamp when finding the latest session", () => {
+      const member = makeMember({
+        id: "m-ts-order",
+        name: "Malformed TS",
+        spriteId: "iron",
+        status: "idle",
+        sessions: [
+          makeSession({ id: "s-valid", status: "error", updatedAt: "2026-11-30T00:01:00.000Z" }),
+          makeSession({ id: "s-bad", status: "completed", updatedAt: "not-a-date" }),
+        ],
+      });
+      // Lexicographically "not-a-date" > "2026-...", yet valid timestamp must win
+      expect(resolveTargetVisualState(member, BASE_NOW_MS, new Set())).toMatchObject({
+        state: "SOUL_ORB",
+        orbVariant: "error",
+      });
+      expect(resolveMemberErrorDismissKey(member)).toContain("s-valid");
+
+      const reversed = { ...member, sessions: [...member.sessions].reverse() };
+      expect(resolveTargetVisualState(reversed, BASE_NOW_MS, new Set())).toMatchObject({
+        state: "SOUL_ORB",
+        orbVariant: "error",
+      });
+      expect(resolveMemberErrorDismissKey(reversed)).toContain("s-valid");
     });
   });
 
@@ -988,7 +1014,7 @@ describe("forgeSceneState", () => {
     });
   });
 
-  describe("resolveTempleHandoffCue", () => {
+  describe("resolveActiveHandoffCue", () => {
     const baseHandoff: ForgeSceneHandoff = {
       id: "handoff-1",
       sequence: 10,
@@ -1017,10 +1043,10 @@ describe("forgeSceneState", () => {
       });
 
       expect(
-        resolveTempleHandoffCue([{ ...baseHandoff, live: false }], new Set(), snap.entities, false),
+        resolveActiveHandoffCue([{ ...baseHandoff, live: false }], new Set(), snap.entities, false),
       ).toBeNull();
       expect(
-        resolveTempleHandoffCue([baseHandoff], new Set(["handoff-1"]), snap.entities, false),
+        resolveActiveHandoffCue([baseHandoff], new Set(["handoff-1"]), snap.entities, false),
       ).toBeNull();
     });
 
@@ -1053,17 +1079,17 @@ describe("forgeSceneState", () => {
         dismissedErrorKeys: new Set(),
       });
 
-      const scrollCue = resolveTempleHandoffCue([baseHandoff], new Set(), initial.entities, false);
+      const scrollCue = resolveActiveHandoffCue([baseHandoff], new Set(), initial.entities, false);
       expect(scrollCue?.mode).toBe("scroll");
       expect(scrollCue?.fromPoint).not.toBeNull();
       expect(scrollCue?.toPoint).not.toBeNull();
 
-      const staticCue = resolveTempleHandoffCue([baseHandoff], new Set(), initial.entities, true);
+      const staticCue = resolveActiveHandoffCue([baseHandoff], new Set(), initial.entities, true);
       expect(staticCue?.mode).toBe("static");
 
       // DORMANT endpoint -> feed-only
       expect(
-        resolveTempleHandoffCue(
+        resolveActiveHandoffCue(
           [{ ...baseHandoff, targetMemberId: "m-dormant" }],
           new Set(),
           initial.entities,
@@ -1073,7 +1099,7 @@ describe("forgeSceneState", () => {
 
       // null endpoint -> feed-only
       expect(
-        resolveTempleHandoffCue(
+        resolveActiveHandoffCue(
           [{ ...baseHandoff, targetMemberId: null }],
           new Set(),
           initial.entities,
@@ -1093,7 +1119,7 @@ describe("forgeSceneState", () => {
         dismissingSnap.entities.find((entity) => entity.member.id === "m-dismiss")?.visualState,
       ).toBe("DISMISSING");
       expect(
-        resolveTempleHandoffCue(
+        resolveActiveHandoffCue(
           [{ ...baseHandoff, targetMemberId: "m-dismiss" }],
           new Set(),
           dismissingSnap.entities,
