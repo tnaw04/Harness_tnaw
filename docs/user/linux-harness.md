@@ -14,7 +14,7 @@ chmod +x "$app"
 
 Nếu hệ thống không mount được AppImage bằng FUSE, thêm `APPIMAGE_EXTRACT_AND_RUN=1` vào trước lệnh chạy. Dữ liệu mặc định nằm ở `${XDG_DATA_HOME:-$HOME/.local/share}/harness-tnaw/userdata`. Nếu trước đây anh chạy thử với một `T3CODE_HOME` riêng, truyền lại đường dẫn đó để mở các thread cũ. Harness đăng ký liên kết Linux theo dạng `harness-tnaw://`.
 
-Lò Rèn là trang khởi động mặc định. Trong **Cài đặt → Giao diện → Trang khi khởi động**, anh có thể chọn **Phiên**. Biểu tượng **Lò Rèn** ở thanh bên mở lại phòng từ phiên đang xem. Liên kết trực tiếp tới phiên mở phiên đích.
+Cổ Tự là trang khởi động mặc định. Trong **Cài đặt → Giao diện → Trang khi khởi động**, anh có thể chọn **Phiên**. Biểu tượng **Cổ Tự** ở thanh bên mở lại phòng từ phiên đang xem. Liên kết trực tiếp tới phiên mở phiên đích.
 
 Khi ghép nối bằng hướng dẫn hoặc CLI của T3 Code gốc, sao chép **Pairing URL** vào phần kết nối môi trường trong Harness. Các liên kết ngoài ứng dụng bắt đầu bằng `t3code://` dùng trình xử lý của T3 Code trên máy.
 
@@ -87,7 +87,7 @@ harness workflow retry <id-luot-chay> --bot "Bot thay thế"
 harness workflow stop <id-luot-chay>
 ```
 
-Bỏ brief khi chạy luồng để dùng tên mẫu làm mục tiêu. Lệnh giao việc trả ID phiên và các lệnh luồng trả ID lượt chạy. Kết quả xuất hiện trong Lò Rèn của cùng dự án. Thêm `--json` để nhận dữ liệu cho script.
+Bỏ brief khi chạy luồng để dùng tên mẫu làm mục tiêu. Lệnh giao việc trả ID phiên và các lệnh luồng trả ID lượt chạy. Kết quả xuất hiện trong Cổ Tự của cùng dự án. Thêm `--json` để nhận dữ liệu cho script.
 
 ## Kết nối Codex, Claude và Antigravity CLI
 
@@ -105,7 +105,7 @@ Chạy `command -v agy` và `agy --version` trên máy chạy server. Harness c�
 4. Tạo thread, chọn model dưới **Antigravity**, rồi gửi yêu cầu. Anh có thể đọc output và diff, phản hồi yêu cầu quyền, dừng lượt đang chạy và mở lại thread từ ứng dụng.
 5. Để phối hợp với Codex hoặc Claude, yêu cầu agent cha dùng `orchestrator_capabilities` và giao một việc qua `delegate_task` với `target.driverKind: "antigravity"`. Dùng mục tiêu rõ ràng và chọn chung checkout nếu chỉ đọc. [Thiết lập Antigravity](./providers-antigravity.md#use-a-manual-installation) · [Luồng giao việc](../internals/dieu-phoi-agent.md)
 
-## Chạy một luồng trong Lò Rèn
+## Chạy một luồng trong Cổ Tự
 
 Trong **Thiết lập đội**, chọn CLI, model, vai trò và chỉ dẫn cho từng bot của dự án. Mở **Luồng → Tạo mẫu luồng** để chọn người nhận theo từng bước, sắp thứ tự và quyết định khi nào cần duyệt. Lưu mẫu, dùng **Xem trước luồng** để kiểm tra người nhận hiện tại rồi nhập việc cần làm và chạy.
 
