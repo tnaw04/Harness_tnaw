@@ -372,6 +372,7 @@ function ForgeRouteView() {
               ? "disconnected"
               : "ready"
         }
+        canPruneDismissedErrors={query.isSuccess}
         topBarExtraSlot={
           query.error && connected ? (
             <Button size="xs" variant="outline" onClick={query.refresh}>

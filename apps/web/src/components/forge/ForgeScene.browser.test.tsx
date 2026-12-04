@@ -6,6 +6,7 @@ import { ForgePage } from "./ForgePage";
 import { ForgePixelSprite, ForgeScene, ForgeSoulOrbIcon } from "./ForgeScene";
 import { FORGE_DISMISSED_ERRORS_STORAGE_KEY } from "./forgeDismissedErrors";
 import {
+  DISMISSING_DURATION_MS,
   MAX_VISIBLE_FORGE_STATIONS,
   createForgeDemoFixtures,
   resolveMemberErrorDismissKey,
@@ -362,6 +363,87 @@ describe("ForgeScene and ForgePage", () => {
       />,
     );
     expect(screen.container.querySelector('[data-member-id="summon-bot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
+  });
+
+  it("hides temple-dormant-hint while DISMISSING is active even when another bot is already DORMANT", async () => {
+    const runningBot: ForgeSceneMember = {
+      id: "dismiss-bot",
+      name: "Ngộ Không",
+      roleLabel: "Triển khai",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "running",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "s-run",
+          threadId: "t-run",
+          title: "Chạy",
+          goal: "Code",
+          status: "running",
+          updatedAt: "2026-12-03T11:59:50.000Z",
+        },
+      ],
+    };
+    const dormantPeer: ForgeSceneMember = {
+      id: "dormant-peer",
+      name: "Đạo Sĩ",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "idle",
+      activeSessionCount: 0,
+      sessions: [],
+    };
+
+    await using screen = await render(
+      <ForgeScene
+        members={[runningBot, dormantPeer]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={() => undefined}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).toBeNull();
+
+    const stoppedBot: ForgeSceneMember = {
+      ...runningBot,
+      status: "interrupted",
+      activeSessionCount: 0,
+      sessions: [{ ...runningBot.sessions[0]!, status: "interrupted" }],
+    };
+
+    await screen.rerender(
+      <ForgeScene
+        members={[stoppedBot, dormantPeer]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 1_000}
+        onSelectMember={() => undefined}
+      />,
+    );
+
+    expect(screen.container.querySelector('[data-member-id="dismiss-bot"]')).toBeNull();
+    expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).toBeNull();
+
+    await screen.rerender(
+      <ForgeScene
+        members={[stoppedBot, dormantPeer]}
+        selectedMemberId={null}
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 1_000 + DISMISSING_DURATION_MS}
+        onSelectMember={() => undefined}
+      />,
+    );
+
     expect(screen.container.querySelector('[data-slot="temple-dormant-hint"]')).not.toBeNull();
   });
 
@@ -1053,5 +1135,196 @@ describe("ForgeScene and ForgePage", () => {
     );
     await userEvent.click(view.getByRole("button", { name: "Open session" }));
     expect(onOpenThread).toHaveBeenCalledWith(session.threadId, "chat");
+  });
+
+  it("reconciles live Bot roster timestamps consistently with ForgeScene after >30s without resetting expiry timers on bot clicks", async () => {
+    await page.viewport(1280, 800);
+    let currentNowMs = BASE_NOW_MS;
+    using _now = vi.spyOn(Date, "now").mockImplementation(() => currentNowMs);
+    const expiryTimerIds = new Set<number>();
+    const originalSetTimeout = window.setTimeout.bind(window);
+    using _setTimeoutSpy = vi.spyOn(window, "setTimeout").mockImplementation(((
+      handler: TimerHandler,
+      timeout?: number,
+      ...args: unknown[]
+    ) => {
+      const id = originalSetTimeout(handler, timeout, ...args);
+      if (typeof timeout === "number" && timeout >= 15_000) {
+        expiryTimerIds.add(id);
+      }
+      return id;
+    }) as typeof window.setTimeout);
+    using clearTimeoutSpy = vi.spyOn(window, "clearTimeout");
+
+    const recentCompletedBot: ForgeSceneMember = {
+      id: "recent-done",
+      name: "Vừa hoàn tất",
+      roleLabel: "Triển khai",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "completed",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "s-done-recent",
+          threadId: "t-done-recent",
+          title: "Xong gần đây",
+          goal: "Code",
+          status: "completed",
+          updatedAt: new Date(BASE_NOW_MS - 5_000).toISOString(),
+        },
+      ],
+    };
+    const idlePeer: ForgeSceneMember = {
+      id: "idle-peer",
+      name: "Đạo Sĩ Nhàn",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "idle",
+      activeSessionCount: 0,
+      sessions: [],
+    };
+
+    await using screen = await render(
+      <ForgePage projectName="Live Sync" members={[recentCompletedBot, idlePeer]} handoffs={[]} />,
+      { router: "/forge" },
+    );
+
+    const roster = screen.getByRole("region", { name: /Bot roster|Danh sách bot/i });
+    await expect
+      .element(roster.getByRole("button", { name: /Vừa hoàn tất/i }))
+      .toHaveAttribute("data-visual-stage", "ACTIVE");
+    expect(expiryTimerIds.size).toBeGreaterThanOrEqual(2);
+
+    const clearedBeforeClick = clearTimeoutSpy.mock.calls.filter(
+      ([id]) => typeof id === "number" && expiryTimerIds.has(id),
+    ).length;
+
+    await userEvent.click(roster.getByRole("button", { name: /Đạo Sĩ Nhàn/i }));
+
+    const clearedAfterClick = clearTimeoutSpy.mock.calls.filter(
+      ([id]) => typeof id === "number" && expiryTimerIds.has(id),
+    ).length;
+    expect(clearedAfterClick).toBe(clearedBeforeClick);
+
+    currentNowMs = BASE_NOW_MS + 45_000;
+    const lateExpiredBot: ForgeSceneMember = {
+      id: "late-expired-bot",
+      name: "Đã xong từ trước",
+      roleLabel: "Đánh giá",
+      instructions: "",
+      spriteId: "crystal",
+      providerLabel: "AGY",
+      modelLabel: "gemini-3-pro",
+      status: "completed",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "s-done-late",
+          threadId: "t-done-late",
+          title: "Xong lâu rồi",
+          goal: "Review",
+          status: "completed",
+          updatedAt: new Date(BASE_NOW_MS + 5_000).toISOString(),
+        },
+      ],
+    };
+
+    await screen.rerender(
+      <ForgePage
+        projectName="Live Sync"
+        members={[recentCompletedBot, idlePeer, lateExpiredBot]}
+        handoffs={[]}
+      />,
+    );
+
+    expect(
+      screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="recent-done"]'),
+    ).toBeNull();
+    expect(
+      screen.container.querySelector(
+        '[data-slot="forge-scene"] [data-member-id="late-expired-bot"]',
+      ),
+    ).toBeNull();
+    await expect
+      .element(roster.getByRole("button", { name: /Vừa hoàn tất/i }))
+      .toHaveAttribute("data-visual-stage", "DORMANT");
+    await expect
+      .element(roster.getByRole("button", { name: /Đã xong từ trước/i }))
+      .toHaveAttribute("data-visual-stage", "DORMANT");
+  });
+
+  it("preserves persisted localStorage dismissed-error keys when syncState is ready, members is empty, and canPruneDismissedErrors is false", async () => {
+    const previous = localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+    localStorage.removeItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+        else localStorage.setItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY, previous);
+      },
+    };
+
+    await page.viewport(1280, 800);
+    const errorBot: ForgeSceneMember = {
+      id: "err-bot",
+      name: "Ngộ Lỗi",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "err-1",
+          threadId: "thread-err-1",
+          title: "Lỗi 1",
+          goal: "Kiểm tra",
+          status: "error",
+          updatedAt: "2026-12-03T11:58:00.000Z",
+        },
+      ],
+    };
+    const expectedKey = resolveMemberErrorDismissKey(errorBot)!;
+    const seeded = { "proj-failed-read": [expectedKey] };
+    localStorage.setItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY, JSON.stringify(seeded));
+
+    await using screen = await render(
+      <ForgePage
+        projectName="Proj Failed Read"
+        projectScopeKey="proj-failed-read"
+        members={[]}
+        handoffs={[]}
+        syncState="ready"
+        canPruneDismissedErrors={false}
+        nowMs={BASE_NOW_MS}
+      />,
+      { router: "/forge" },
+    );
+
+    expect(JSON.parse(localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY)!)).toEqual(seeded);
+
+    await screen.rerender(
+      <ForgePage
+        projectName="Proj Failed Read"
+        projectScopeKey="proj-failed-read"
+        members={[errorBot]}
+        handoffs={[]}
+        syncState="ready"
+        canPruneDismissedErrors={true}
+        nowMs={BASE_NOW_MS}
+      />,
+    );
+
+    expect(
+      screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot"]'),
+    ).toBeNull();
+    expect(JSON.parse(localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY)!)).toEqual(seeded);
   });
 });

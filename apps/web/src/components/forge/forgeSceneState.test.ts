@@ -252,6 +252,82 @@ describe("forgeSceneState", () => {
       });
     });
 
+    it("keeps a misconfigured member ACTIVE while a running or starting session is active, then shows dismissible error orb after finishing", () => {
+      const misconfiguredRunning = makeMember({
+        id: "m-cfg-run",
+        name: "Đang chạy nhưng mất kết nối",
+        spriteId: "iron",
+        status: "misconfigured",
+        configError: "Model not available",
+        activeSessionCount: 1,
+        sessions: [makeSession({ id: "s-run", status: "running", updatedAt: isoAtOffset(-5_000) })],
+      });
+
+      expect(resolveTargetVisualState(misconfiguredRunning, BASE_NOW_MS, new Set())).toEqual({
+        state: "ACTIVE",
+        orbVariant: null,
+        hasAttentionBadge: false,
+        expiresAtMs: null,
+      });
+      expect(resolveMemberErrorDismissKey(misconfiguredRunning)).toBeNull();
+
+      const staleCfgKey = `misconfigured:${misconfiguredRunning.id}:Model not available`;
+      expect(
+        resolveTargetVisualState(misconfiguredRunning, BASE_NOW_MS, new Set([staleCfgKey])),
+      ).toEqual({
+        state: "ACTIVE",
+        orbVariant: null,
+        hasAttentionBadge: false,
+        expiresAtMs: null,
+      });
+
+      const misconfiguredStartingWithApproval = {
+        ...misconfiguredRunning,
+        activeSessionCount: 2,
+        sessions: [
+          makeSession({ id: "s-start", status: "starting", updatedAt: isoAtOffset(-3_000) }),
+          makeSession({
+            id: "s-wait",
+            status: "awaiting_approval",
+            updatedAt: isoAtOffset(-1_000),
+          }),
+        ],
+      };
+      expect(
+        resolveTargetVisualState(misconfiguredStartingWithApproval, BASE_NOW_MS, new Set()),
+      ).toEqual({
+        state: "ACTIVE",
+        orbVariant: null,
+        hasAttentionBadge: true,
+        expiresAtMs: null,
+      });
+      expect(resolveMemberErrorDismissKey(misconfiguredStartingWithApproval)).toBeNull();
+
+      const misconfiguredFinished = {
+        ...misconfiguredRunning,
+        activeSessionCount: 0,
+        sessions: [
+          makeSession({ id: "s-run", status: "completed", updatedAt: isoAtOffset(-1_000) }),
+        ],
+      };
+      expect(resolveTargetVisualState(misconfiguredFinished, BASE_NOW_MS, new Set())).toEqual({
+        state: "SOUL_ORB",
+        orbVariant: "error",
+        hasAttentionBadge: false,
+        expiresAtMs: null,
+      });
+      const dismissKey = resolveMemberErrorDismissKey(misconfiguredFinished);
+      expect(dismissKey).toBe(staleCfgKey);
+      expect(
+        resolveTargetVisualState(misconfiguredFinished, BASE_NOW_MS, new Set([dismissKey!])),
+      ).toEqual({
+        state: "DORMANT",
+        orbVariant: null,
+        hasAttentionBadge: false,
+        expiresAtMs: null,
+      });
+    });
+
     it("supports dismissing error and misconfigured orbs and reappears on new failure or config change", () => {
       const failed = makeMember({
         id: "m-err",

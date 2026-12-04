@@ -45,6 +45,7 @@ import {
   type ForgeSceneHandoff,
   type ForgeSceneMember,
   type SummonEntityLayout,
+  type SummonLayoutSnapshot,
 } from "./forgeSceneState";
 
 export type ForgeViewMode = "room" | "list";
@@ -56,6 +57,7 @@ export interface ForgePageProps {
   readonly members: readonly ForgeSceneMember[];
   readonly handoffs: readonly ForgeSceneHandoff[];
   readonly syncState?: ForgeRoomSyncState;
+  readonly canPruneDismissedErrors?: boolean;
   readonly nowMs?: number;
   readonly initialSelectedMemberId?: string | null;
   readonly focusSession?: { readonly memberId: string; readonly sessionId: string };
@@ -109,21 +111,49 @@ function useForgeRosterStageLabel(stage: ForgeRosterStage): string {
   }
 }
 
-function resolveLiveExpiryDelayMs(
-  members: readonly ForgeSceneMember[],
-  dismissedErrorKeys: ReadonlySet<string>,
-): number {
-  const currentNowMs = Date.now();
-  const currentLayout = reconcileSummonLayout({
-    members,
-    previous: null,
-    nowMs: currentNowMs,
-    reducedMotion: true,
-    dismissedErrorKeys,
-  });
-  return currentLayout.nextExpiryMs === null
-    ? 0
-    : Math.max(0, currentLayout.nextExpiryMs - currentNowMs) + 16;
+interface RosterTrack {
+  readonly members: readonly ForgeSceneMember[];
+  readonly activeMembers: readonly ForgeSceneMember[];
+  readonly dismissedErrorKeys: ReadonlySet<string>;
+  readonly propNowMs: number | undefined;
+  readonly resolvedNowMs: number;
+  readonly snapshot: SummonLayoutSnapshot;
+}
+
+function resolveLiveNowMs(): number {
+  return Date.now();
+}
+
+function areStringSetsEqual(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  if (left === right) return true;
+  if (left.size !== right.size) return false;
+  for (const item of left) {
+    if (!right.has(item)) return false;
+  }
+  return true;
+}
+
+function buildRosterTrack(input: {
+  readonly members: readonly ForgeSceneMember[];
+  readonly activeMembers: readonly ForgeSceneMember[];
+  readonly dismissedErrorKeys: ReadonlySet<string>;
+  readonly propNowMs: number | undefined;
+}): RosterTrack {
+  const resolvedNowMs = input.propNowMs ?? resolveLiveNowMs();
+  return {
+    members: input.members,
+    activeMembers: input.activeMembers,
+    dismissedErrorKeys: input.dismissedErrorKeys,
+    propNowMs: input.propNowMs,
+    resolvedNowMs,
+    snapshot: reconcileSummonLayout({
+      members: input.activeMembers,
+      previous: null,
+      nowMs: resolvedNowMs,
+      reducedMotion: true,
+      dismissedErrorKeys: input.dismissedErrorKeys,
+    }),
+  };
 }
 
 function useIsNarrowForgeViewport(): boolean {
@@ -286,8 +316,8 @@ function ForgeTeamListRow({
       onClick={(event) => onSelect(member.id, event.currentTarget)}
       className="flex w-full cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-forge-ember"
       style={{
-        backgroundColor: isSelected ? "#32303C" : "#24232B",
-        borderColor: isSelected ? "#F2AC61" : "#52505D",
+        backgroundColor: isSelected ? "#272D32" : "#1D2125",
+        borderColor: isSelected ? "#E8B85A" : "#485156",
       }}
     >
       <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={1} />
@@ -483,8 +513,8 @@ function ForgeMemberDetailContent({
                 onClick={() => onSelectSessionId(session.id)}
                 className="cursor-pointer rounded border px-2 py-1 text-2xs font-medium text-forge-ink"
                 style={{
-                  borderColor: session.id === activeSession?.id ? "#F2AC61" : "#52505D",
-                  backgroundColor: session.id === activeSession?.id ? "#32303C" : "#141316",
+                  borderColor: session.id === activeSession?.id ? "#E8B85A" : "#485156",
+                  backgroundColor: session.id === activeSession?.id ? "#272D32" : "#121417",
                 }}
               >
                 {session.title}
@@ -564,6 +594,7 @@ export function ForgePage({
   members,
   handoffs,
   syncState = "ready",
+  canPruneDismissedErrors = true,
   nowMs,
   initialSelectedMemberId = null,
   focusSession,
@@ -604,15 +635,6 @@ export function ForgePage({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  const activeMembers = members.filter((member) => member.archivedAt == null);
-  const listedMembers = [
-    ...activeMembers,
-    ...members.filter((member) => member.archivedAt != null && member.sessions.length > 0),
-  ];
-  const selectedMember =
-    listedMembers.find((member) => member.id === selectedMemberId) ?? listedMembers[0] ?? null;
-  const resolvedSelectedId = selectedMember?.id ?? null;
-
   const projectScope = projectScopeKey ?? projectName ?? "default";
   const [dismissedState, setDismissedState] = useState<{
     readonly scope: string;
@@ -622,20 +644,36 @@ export function ForgePage({
     keys: loadDismissedErrorKeys(projectScope),
   }));
 
-  if (dismissedState.scope !== projectScope) {
+  const loadedScopeKeys =
+    dismissedState.scope === projectScope ? null : loadDismissedErrorKeys(projectScope);
+  if (loadedScopeKeys !== null) {
     setDismissedState({
       scope: projectScope,
-      keys: loadDismissedErrorKeys(projectScope),
+      keys: loadedScopeKeys,
     });
   }
 
-  const dismissedErrorKeys =
-    dismissedState.scope === projectScope
-      ? dismissedState.keys
-      : loadDismissedErrorKeys(projectScope);
+  const [rosterTrack, setRosterTrack] = useState<RosterTrack>(() => {
+    const initialActiveMembers = members.filter((member) => member.archivedAt == null);
+    return buildRosterTrack({
+      members,
+      activeMembers: initialActiveMembers,
+      dismissedErrorKeys: dismissedState.keys,
+      propNowMs: nowMs,
+    });
+  });
 
-  const [liveNowMs, setLiveNowMs] = useState<number>(() => nowMs ?? Date.now());
-  const effectiveNowMs = nowMs ?? liveNowMs;
+  const activeMembers =
+    rosterTrack.members === members
+      ? rosterTrack.activeMembers
+      : members.filter((member) => member.archivedAt == null);
+  const listedMembers = [
+    ...activeMembers,
+    ...members.filter((member) => member.archivedAt != null && member.sessions.length > 0),
+  ];
+  const selectedMember =
+    listedMembers.find((member) => member.id === selectedMemberId) ?? listedMembers[0] ?? null;
+  const resolvedSelectedId = selectedMember?.id ?? null;
 
   const activeErrorKeyList: string[] = [];
   for (const member of activeMembers) {
@@ -646,16 +684,21 @@ export function ForgePage({
   }
   const activeErrorKeySignature = activeErrorKeyList.join("\u0000");
   const activeErrorKeySet = new Set(activeErrorKeyList);
-  const canPruneDismissedKeys = syncState === "ready" && projectName !== null;
+  const canPruneDismissedKeys =
+    syncState === "ready" && projectName !== null && canPruneDismissedErrors;
 
-  if (canPruneDismissedKeys && dismissedState.scope === projectScope) {
-    const filtered = new Set(
-      Array.from(dismissedState.keys).filter((key) => activeErrorKeySet.has(key)),
-    );
-    if (filtered.size !== dismissedState.keys.size) {
-      setDismissedState({ scope: projectScope, keys: filtered });
-    }
+  const prunedScopeKeys =
+    canPruneDismissedKeys && dismissedState.scope === projectScope
+      ? new Set(Array.from(dismissedState.keys).filter((key) => activeErrorKeySet.has(key)))
+      : null;
+  const hasPrunedMismatch =
+    prunedScopeKeys !== null && prunedScopeKeys.size !== dismissedState.keys.size;
+  if (hasPrunedMismatch) {
+    setDismissedState({ scope: projectScope, keys: prunedScopeKeys });
   }
+
+  const dismissedErrorKeys =
+    loadedScopeKeys ?? (hasPrunedMismatch ? prunedScopeKeys : dismissedState.keys);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes stale dismissed-error keys from localStorage when live member errors resolve or advance
   useEffect(() => {
@@ -668,31 +711,52 @@ export function ForgePage({
     pruneDismissedErrorKeys(projectScope, activeKeys);
   }, [activeErrorKeySignature, canPruneDismissedKeys, projectScope]);
 
-  const rosterSnapshot = reconcileSummonLayout({
-    members: activeMembers,
-    previous: null,
-    nowMs: effectiveNowMs,
-    reducedMotion: true,
-    dismissedErrorKeys,
-  });
+  const rosterInputsChanged =
+    rosterTrack.members !== members ||
+    !areStringSetsEqual(rosterTrack.dismissedErrorKeys, dismissedErrorKeys) ||
+    !Object.is(rosterTrack.propNowMs, nowMs);
+
+  if (rosterInputsChanged) {
+    setRosterTrack((prev) =>
+      buildRosterTrack({
+        members,
+        activeMembers:
+          prev.members === members
+            ? prev.activeMembers
+            : members.filter((member) => member.archivedAt == null),
+        dismissedErrorKeys,
+        propNowMs: nowMs,
+      }),
+    );
+  }
+
+  const rosterSnapshot = rosterTrack.snapshot;
   const rosterNextExpiryMs = rosterSnapshot.nextExpiryMs;
+  const effectiveNowMs = nowMs ?? rosterTrack.resolvedNowMs;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps Bot roster stage synchronized when a live completed grace period expires
   useEffect(() => {
     if (nowMs !== undefined || rosterNextExpiryMs === null) {
       return;
     }
-    const delayMs = resolveLiveExpiryDelayMs(activeMembers, dismissedErrorKeys);
+    const delayMs = Math.max(0, rosterNextExpiryMs - resolveLiveNowMs()) + 16;
     const timer = window.setTimeout(
       () => {
-        setLiveNowMs(Date.now());
+        setRosterTrack((prev) =>
+          buildRosterTrack({
+            members: prev.members,
+            activeMembers: prev.activeMembers,
+            dismissedErrorKeys: prev.dismissedErrorKeys,
+            propNowMs: undefined,
+          }),
+        );
       },
       Math.min(delayMs, MAX_TIMEOUT_MS),
     );
     return () => {
       window.clearTimeout(timer);
     };
-  }, [activeMembers, dismissedErrorKeys, nowMs, rosterNextExpiryMs]);
+  }, [nowMs, rosterNextExpiryMs]);
 
   const entityByMemberId = new Map<string, SummonEntityLayout>(
     rosterSnapshot.entities.map((entity) => [entity.member.id, entity]),

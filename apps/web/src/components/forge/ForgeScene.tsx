@@ -423,6 +423,7 @@ export function ForgeScene({
   }
 
   const layout = track.snapshot;
+  const stabilizedDismissedErrorKeys = track.dismissedErrorKeys;
   const activeHandoff = resolveActiveHandoffCue(
     handoffs,
     seenHandoffIds,
@@ -490,7 +491,7 @@ export function ForgeScene({
             previous: prev.snapshot,
             nowMs: currentNowMs,
             reducedMotion,
-            dismissedErrorKeys,
+            dismissedErrorKeys: stabilizedDismissedErrorKeys,
           }),
         }));
       },
@@ -499,7 +500,7 @@ export function ForgeScene({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [dismissedErrorKeys, documentVisible, members, nextExpiryMs, nowMs, reducedMotion]);
+  }, [documentVisible, members, nextExpiryMs, nowMs, reducedMotion, stabilizedDismissedErrorKeys]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances finite 800ms summon and 600ms dismiss transitions only while active, visible, and motion is allowed
   useEffect(() => {
@@ -515,14 +516,21 @@ export function ForgeScene({
           previous: prev.snapshot,
           nowMs: currentNowMs,
           reducedMotion,
-          dismissedErrorKeys,
+          dismissedErrorKeys: stabilizedDismissedErrorKeys,
         }),
       }));
     }, 120);
     return () => {
       window.clearInterval(interval);
     };
-  }, [dismissedErrorKeys, documentVisible, hasActiveTransitions, members, nowMs, reducedMotion]);
+  }, [
+    documentVisible,
+    hasActiveTransitions,
+    members,
+    nowMs,
+    reducedMotion,
+    stabilizedDismissedErrorKeys,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drives discrete pixel working frames only when visible, active, and motion is allowed
   useEffect(() => {
@@ -621,7 +629,10 @@ export function ForgeScene({
     (entity) => entity.visualState !== "DISMISSING" && entity.visualState !== "DORMANT",
   );
   const showDormantHint =
-    emptyMode === null && visibleButtons.length === 0 && layout.dormant.length > 0;
+    emptyMode === null &&
+    visibleButtons.length === 0 &&
+    layout.dormant.length > 0 &&
+    !layout.hasActiveTransitions;
 
   return (
     <div

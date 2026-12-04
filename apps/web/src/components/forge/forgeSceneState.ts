@@ -398,6 +398,10 @@ export function resolveSoulOrbIconIndex(variant: SoulOrbVariant): 0 | 1 | 2 {
 }
 
 export function resolveMemberErrorDismissKey(member: ForgeSceneMember): string | null {
+  if (hasMemberOrSessionStatus(member, WORKING_STATUSES)) {
+    return null;
+  }
+
   if (hasConfigError(member)) {
     return `misconfigured:${member.id}:${(member.configError ?? "").trim()}`;
   }
@@ -439,14 +443,6 @@ export function resolveTargetVisualState(
     return { state: "DORMANT", orbVariant: null, hasAttentionBadge: false, expiresAtMs: null };
   }
 
-  if (hasConfigError(member)) {
-    const dismissKey = resolveMemberErrorDismissKey(member);
-    if (dismissKey !== null && dismissedErrorKeys.has(dismissKey)) {
-      return { state: "DORMANT", orbVariant: null, hasAttentionBadge: false, expiresAtMs: null };
-    }
-    return { state: "SOUL_ORB", orbVariant: "error", hasAttentionBadge: false, expiresAtMs: null };
-  }
-
   if (hasMemberOrSessionStatus(member, WORKING_STATUSES)) {
     return {
       state: "ACTIVE",
@@ -454,6 +450,14 @@ export function resolveTargetVisualState(
       hasAttentionBadge: hasMemberOrSessionStatus(member, ATTENTION_STATUSES),
       expiresAtMs: null,
     };
+  }
+
+  if (hasConfigError(member)) {
+    const dismissKey = resolveMemberErrorDismissKey(member);
+    if (dismissKey !== null && dismissedErrorKeys.has(dismissKey)) {
+      return { state: "DORMANT", orbVariant: null, hasAttentionBadge: false, expiresAtMs: null };
+    }
+    return { state: "SOUL_ORB", orbVariant: "error", hasAttentionBadge: false, expiresAtMs: null };
   }
 
   if (hasMemberOrSessionStatus(member, ATTENTION_STATUSES)) {
