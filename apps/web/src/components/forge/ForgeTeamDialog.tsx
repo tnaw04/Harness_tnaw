@@ -13,6 +13,7 @@ import { T, useGT } from "gt-react";
 import { ArchiveIcon, PencilIcon, PlusIcon } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 
+import { useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
 import { formatProviderDriverKindLabel } from "../../providerModels";
 import { useProviderWorkspaceSnapshotRefresh } from "../chat/useProviderWorkspaceSnapshotRefresh";
 import { Button } from "../ui/button";
@@ -27,6 +28,7 @@ import {
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
 import { ForgePixelSprite } from "./ForgeScene";
+import { useSanctuaryCopy } from "./sanctuaryThemeCopy";
 
 interface ForgeTeamDialogProps {
   readonly open: boolean;
@@ -79,6 +81,8 @@ export function ForgeTeamDialog({
   onOpenProviders,
 }: ForgeTeamDialogProps) {
   const gt = useGT();
+  const [sanctuaryTheme] = useSanctuaryTheme();
+  const copy = useSanctuaryCopy(sanctuaryTheme);
   const [draft, setDraft] = useState<MemberDraft | null>(null);
   const [failure, setFailure] = useState<ForgeTeamError | "unknown" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,11 +167,9 @@ export function ForgeTeamDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogPopup data-forge-theme="">
+      <DialogPopup data-forge-theme="" data-sanctuary-theme={sanctuaryTheme}>
         <DialogHeader>
-          <DialogTitle>
-            <T>Temple team</T>
-          </DialogTitle>
+          <DialogTitle>{copy.teamDialogTitle}</DialogTitle>
           <DialogDescription>
             <T>Set the CLI, model and role of each bot in this project.</T>
           </DialogDescription>
@@ -180,7 +182,12 @@ export function ForgeTeamDialog({
                   key={member.id}
                   className="flex min-w-0 items-center gap-2 rounded-md border border-border p-2"
                 >
-                  <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={1} />
+                  <ForgePixelSprite
+                    spriteId={member.spriteId}
+                    frame={0}
+                    scale={1}
+                    sanctuaryTheme={sanctuaryTheme}
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{member.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
@@ -240,9 +247,7 @@ export function ForgeTeamDialog({
                   <T>The selected provider or model is unavailable.</T>
                 </p>
               ) : (
-                <p>
-                  <T>Could not update the Temple team.</T>
-                </p>
+                <p>{copy.teamUpdateError}</p>
               )}
             </div>
           ) : null}
@@ -345,19 +350,18 @@ export function ForgeTeamDialog({
                       }
                     }}
                   >
-                    <option value="iron">
-                      <T>Destined One</T>
-                    </option>
-                    <option value="copper">
-                      <T>Taoist Sage</T>
-                    </option>
-                    <option value="crystal">
-                      <T>Alchemist</T>
-                    </option>
+                    <option value="iron">{copy.spriteLabels.iron}</option>
+                    <option value="copper">{copy.spriteLabels.copper}</option>
+                    <option value="crystal">{copy.spriteLabels.crystal}</option>
                   </select>
                 </label>
                 <div className="flex items-end">
-                  <ForgePixelSprite spriteId={draft.spriteId} frame={0} scale={1} />
+                  <ForgePixelSprite
+                    spriteId={draft.spriteId}
+                    frame={0}
+                    scale={1}
+                    sanctuaryTheme={sanctuaryTheme}
+                  />
                 </div>
               </fieldset>
               {draft.original && !modelAvailable ? (

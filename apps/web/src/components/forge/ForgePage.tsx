@@ -19,15 +19,18 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { type SanctuaryThemeId, useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { getSanctuaryTheme } from "./assets/pixelAssets";
 import {
   ForgePixelSprite,
   ForgeScene,
   ForgeStatusPixelIcon,
   useForgeStatusLabel,
 } from "./ForgeScene";
+import { useSanctuaryCopy, useSanctuaryThemeOptionLabel } from "./sanctuaryThemeCopy";
 import {
   loadDismissedErrorKeys,
   pruneDismissedErrorKeys,
@@ -57,6 +60,8 @@ export interface ForgePageProps {
   readonly members: readonly ForgeSceneMember[];
   readonly handoffs: readonly ForgeSceneHandoff[];
   readonly syncState?: ForgeRoomSyncState;
+  readonly sanctuaryTheme?: SanctuaryThemeId;
+  readonly onSanctuaryThemeChange?: (theme: SanctuaryThemeId) => void;
   readonly canPruneDismissedErrors?: boolean;
   readonly nowMs?: number;
   readonly initialSelectedMemberId?: string | null;
@@ -112,6 +117,7 @@ function useForgeRosterStageLabel(stage: ForgeRosterStage): string {
 }
 
 interface RosterTrack {
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly members: readonly ForgeSceneMember[];
   readonly activeMembers: readonly ForgeSceneMember[];
   readonly dismissedErrorKeys: ReadonlySet<string>;
@@ -134,6 +140,7 @@ function areStringSetsEqual(left: ReadonlySet<string>, right: ReadonlySet<string
 }
 
 function buildRosterTrack(input: {
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly members: readonly ForgeSceneMember[];
   readonly activeMembers: readonly ForgeSceneMember[];
   readonly dismissedErrorKeys: ReadonlySet<string>;
@@ -141,6 +148,7 @@ function buildRosterTrack(input: {
 }): RosterTrack {
   const resolvedNowMs = input.propNowMs ?? resolveLiveNowMs();
   return {
+    sanctuaryTheme: input.sanctuaryTheme,
     members: input.members,
     activeMembers: input.activeMembers,
     dismissedErrorKeys: input.dismissedErrorKeys,
@@ -152,6 +160,7 @@ function buildRosterTrack(input: {
       nowMs: resolvedNowMs,
       reducedMotion: true,
       dismissedErrorKeys: input.dismissedErrorKeys,
+      mapConfig: getSanctuaryTheme(input.sanctuaryTheme).mapConfig,
     }),
   };
 }
@@ -180,12 +189,14 @@ function ForgeRosterItemButton({
   entity,
   isSelected,
   compact,
+  sanctuaryTheme,
   onSelect,
 }: {
   readonly member: ForgeSceneMember;
   readonly entity: SummonEntityLayout | undefined;
   readonly isSelected: boolean;
   readonly compact: boolean;
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
 }) {
   const auraHex = resolveMemberAuraHex(member.providerLabel, member.id);
@@ -207,15 +218,22 @@ function ForgeRosterItemButton({
         compact ? "min-w-44 max-w-56 shrink-0" : "w-full"
       } ${isSelected ? "bg-forge-surface-raised" : "bg-forge-bg hover:bg-forge-surface-deep"}`}
       style={{
-        borderColor: isSelected ? "#E8B85A" : auraHex,
-        boxShadow: isSelected ? `0 0 0 1px #E8B85A, 0 0 8px ${auraHex}44` : undefined,
+        borderColor: isSelected ? "var(--color-forge-ember)" : auraHex,
+        boxShadow: isSelected
+          ? `0 0 0 1px var(--color-forge-ember), 0 0 8px ${auraHex}44`
+          : undefined,
       }}
     >
       <span
         className="flex shrink-0 items-center justify-center rounded border bg-forge-surface p-0.5"
         style={{ borderColor: auraHex }}
       >
-        <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={1} />
+        <ForgePixelSprite
+          spriteId={member.spriteId}
+          frame={0}
+          scale={1}
+          sanctuaryTheme={sanctuaryTheme}
+        />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-forge-ink">
@@ -247,12 +265,14 @@ function ForgeRosterPanel({
   members,
   selectedMemberId,
   entityByMemberId,
+  sanctuaryTheme,
   onSelect,
 }: {
   readonly variant: "sidebar" | "strip";
   readonly members: readonly ForgeSceneMember[];
   readonly selectedMemberId: string | null;
   readonly entityByMemberId: ReadonlyMap<string, SummonEntityLayout>;
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
 }) {
   const gt = useGT();
@@ -285,6 +305,7 @@ function ForgeRosterPanel({
             entity={entityByMemberId.get(member.id)}
             isSelected={member.id === selectedMemberId}
             compact={compact}
+            sanctuaryTheme={sanctuaryTheme}
             onSelect={onSelect}
           />
         ))}
@@ -296,10 +317,12 @@ function ForgeRosterPanel({
 function ForgeTeamListRow({
   member,
   isSelected,
+  sanctuaryTheme,
   onSelect,
 }: {
   readonly member: ForgeSceneMember;
   readonly isSelected: boolean;
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
 }) {
   const gt = useGT();
@@ -316,11 +339,18 @@ function ForgeTeamListRow({
       onClick={(event) => onSelect(member.id, event.currentTarget)}
       className="flex w-full cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-forge-ember"
       style={{
-        backgroundColor: isSelected ? "#272D32" : "#1D2125",
-        borderColor: isSelected ? "#E8B85A" : "#485156",
+        backgroundColor: isSelected
+          ? "var(--color-forge-surface-raised)"
+          : "var(--color-forge-surface)",
+        borderColor: isSelected ? "var(--color-forge-ember)" : "var(--color-forge-border)",
       }}
     >
-      <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={1} />
+      <ForgePixelSprite
+        spriteId={member.spriteId}
+        frame={0}
+        scale={1}
+        sanctuaryTheme={sanctuaryTheme}
+      />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2 text-sm font-semibold text-forge-ink">
           <span className="truncate">{member.name}</span>
@@ -355,6 +385,7 @@ function ForgeMemberDetailContent({
   selectedSessionId,
   onSelectSessionId,
   writeDisabled,
+  sanctuaryTheme,
   canDismissFromShrine,
   onDismissFromShrine,
   onAssignMember,
@@ -367,6 +398,7 @@ function ForgeMemberDetailContent({
   readonly selectedSessionId: string | null;
   readonly onSelectSessionId: (sessionId: string) => void;
   readonly writeDisabled: boolean;
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly canDismissFromShrine: boolean;
   readonly onDismissFromShrine: ((member: ForgeSceneMember) => void) | undefined;
   readonly onAssignMember: ForgePageProps["onAssignMember"];
@@ -376,13 +408,12 @@ function ForgeMemberDetailContent({
   readonly onFixMemberConnection: ForgePageProps["onFixMemberConnection"];
 }) {
   const statusLabel = useForgeStatusLabel(member?.status ?? "idle");
+  const copy = useSanctuaryCopy(sanctuaryTheme);
 
   if (!member) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-forge-ink-muted">
-        <p className="font-medium text-forge-ink">
-          <T>Select a bot in the temple</T>
-        </p>
+        <p className="font-medium text-forge-ink">{copy.selectBotPrompt}</p>
         <p>
           <T>Inspect active sessions, review approvals, or assign a new task directly.</T>
         </p>
@@ -401,7 +432,12 @@ function ForgeMemberDetailContent({
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-forge-ink">
       <div className="flex items-start gap-3">
         <div className="rounded-lg border border-forge-border bg-forge-bg p-1.5">
-          <ForgePixelSprite spriteId={member.spriteId} frame={0} scale={2} />
+          <ForgePixelSprite
+            spriteId={member.spriteId}
+            frame={0}
+            scale={2}
+            sanctuaryTheme={sanctuaryTheme}
+          />
         </div>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-base font-semibold text-forge-ink">{member.name}</h2>
@@ -475,7 +511,7 @@ function ForgeMemberDetailContent({
         {canDismissFromShrine && onDismissFromShrine ? (
           <Button size="sm" variant="outline" onClick={() => onDismissFromShrine(member)}>
             <EyeOffIcon />
-            <T>Dismiss from shrine</T>
+            {copy.dismissErrorLabel}
           </Button>
         ) : null}
       </div>
@@ -513,8 +549,14 @@ function ForgeMemberDetailContent({
                 onClick={() => onSelectSessionId(session.id)}
                 className="cursor-pointer rounded border px-2 py-1 text-2xs font-medium text-forge-ink"
                 style={{
-                  borderColor: session.id === activeSession?.id ? "#E8B85A" : "#485156",
-                  backgroundColor: session.id === activeSession?.id ? "#272D32" : "#121417",
+                  borderColor:
+                    session.id === activeSession?.id
+                      ? "var(--color-forge-ember)"
+                      : "var(--color-forge-border)",
+                  backgroundColor:
+                    session.id === activeSession?.id
+                      ? "var(--color-forge-surface-raised)"
+                      : "var(--color-forge-bg)",
                 }}
               >
                 {session.title}
@@ -594,6 +636,8 @@ export function ForgePage({
   members,
   handoffs,
   syncState = "ready",
+  sanctuaryTheme,
+  onSanctuaryThemeChange,
   canPruneDismissedErrors = true,
   nowMs,
   initialSelectedMemberId = null,
@@ -620,6 +664,11 @@ export function ForgePage({
   onSoundEnabledChange,
 }: ForgePageProps) {
   const gt = useGT();
+  const [storedTheme, setStoredTheme] = useSanctuaryTheme();
+  const activeTheme = sanctuaryTheme ?? storedTheme;
+  const copy = useSanctuaryCopy(activeTheme);
+  const wukongOptionLabel = useSanctuaryThemeOptionLabel("wukong");
+  const eldenOptionLabel = useSanctuaryThemeOptionLabel("elden");
   const isNarrow = useIsNarrowForgeViewport();
   const [selection, setSelection] = useState(() => ({
     memberId: initialSelectedMemberId ?? members[0]?.id ?? null,
@@ -656,6 +705,7 @@ export function ForgePage({
   const [rosterTrack, setRosterTrack] = useState<RosterTrack>(() => {
     const initialActiveMembers = members.filter((member) => member.archivedAt == null);
     return buildRosterTrack({
+      sanctuaryTheme: activeTheme,
       members,
       activeMembers: initialActiveMembers,
       dismissedErrorKeys: dismissedState.keys,
@@ -712,6 +762,7 @@ export function ForgePage({
   }, [activeErrorKeySignature, canPruneDismissedKeys, projectScope]);
 
   const rosterInputsChanged =
+    rosterTrack.sanctuaryTheme !== activeTheme ||
     rosterTrack.members !== members ||
     !areStringSetsEqual(rosterTrack.dismissedErrorKeys, dismissedErrorKeys) ||
     !Object.is(rosterTrack.propNowMs, nowMs);
@@ -719,6 +770,7 @@ export function ForgePage({
   if (rosterInputsChanged) {
     setRosterTrack((prev) =>
       buildRosterTrack({
+        sanctuaryTheme: activeTheme,
         members,
         activeMembers:
           prev.members === members
@@ -744,6 +796,7 @@ export function ForgePage({
       () => {
         setRosterTrack((prev) =>
           buildRosterTrack({
+            sanctuaryTheme: prev.sanctuaryTheme,
             members: prev.members,
             activeMembers: prev.activeMembers,
             dismissedErrorKeys: prev.dismissedErrorKeys,
@@ -833,6 +886,13 @@ export function ForgePage({
     onSoundEnabledChange?.(next);
   }
 
+  function handleSanctuaryThemeChange(next: SanctuaryThemeId) {
+    if (sanctuaryTheme === undefined) {
+      setStoredTheme(next);
+    }
+    onSanctuaryThemeChange?.(next);
+  }
+
   const latestHandoff = handoffs[0] ?? null;
   const openHandoff = (handoff: ForgeSceneHandoff) => {
     if (onSelectHandoff) onSelectHandoff(handoff);
@@ -842,15 +902,14 @@ export function ForgePage({
   return (
     <div
       data-slot="forge-page"
+      data-sanctuary-theme={activeTheme}
       data-sync-state={syncState}
       data-view-mode={viewMode}
       className="forge-theme flex h-full min-h-0 flex-1 flex-col bg-forge-bg text-forge-ink"
     >
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-forge-border bg-forge-surface px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="text-sm font-bold tracking-wide text-forge-ember">
-            <T>Ancient Temple</T>
-          </h1>
+          <h1 className="text-sm font-bold tracking-wide text-forge-ember">{copy.roomTitle}</h1>
           {projectSelectorSlot ?? (
             <span className="truncate rounded-md border border-forge-border bg-forge-bg px-2.5 py-1 text-xs font-medium text-forge-ink">
               {projectName ??
@@ -871,6 +930,18 @@ export function ForgePage({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            data-slot="sanctuary-theme-select"
+            aria-label={gt("Sanctuary theme")}
+            className="h-6 rounded-md border border-forge-border bg-forge-bg px-2 text-xs font-medium text-forge-ink focus-visible:outline-2 focus-visible:outline-forge-ember"
+            value={activeTheme}
+            onChange={(event) =>
+              handleSanctuaryThemeChange(event.currentTarget.value === "elden" ? "elden" : "wukong")
+            }
+          >
+            <option value="wukong">{wukongOptionLabel}</option>
+            <option value="elden">{eldenOptionLabel}</option>
+          </select>
           {onOpenTeamConfig ? (
             <Button
               size="xs"
@@ -902,7 +973,7 @@ export function ForgePage({
             variant={viewMode === "room" ? "secondary" : "ghost"}
             onClick={() => handleSwitchViewMode("room")}
           >
-            <T>Temple</T>
+            {copy.roomViewLabel}
           </Button>
           <Button
             size="xs"
@@ -925,15 +996,7 @@ export function ForgePage({
               size="icon-xs"
               variant="ghost"
               aria-pressed={soundEnabled}
-              aria-label={
-                soundEnabled
-                  ? gt("Mute Ancient Temple sound effects", {
-                      $context: "Ancient Temple sound toggle",
-                    })
-                  : gt("Enable Ancient Temple sound effects", {
-                      $context: "Ancient Temple sound toggle",
-                    })
-              }
+              aria-label={soundEnabled ? copy.muteSoundLabel : copy.enableSoundLabel}
               onClick={handleToggleSound}
             >
               {soundEnabled ? <Volume2Icon /> : <VolumeXIcon />}
@@ -956,6 +1019,7 @@ export function ForgePage({
           {viewMode === "room" ? (
             <>
               <ForgeScene
+                sanctuaryTheme={activeTheme}
                 members={activeMembers}
                 selectedMemberId={resolvedSelectedId}
                 reducedMotion={reducedMotion}
@@ -974,6 +1038,7 @@ export function ForgePage({
                   members={activeMembers}
                   selectedMemberId={resolvedSelectedId}
                   entityByMemberId={entityByMemberId}
+                  sanctuaryTheme={activeTheme}
                   onSelect={handleSelectMember}
                 />
               ) : null}
@@ -1012,6 +1077,7 @@ export function ForgePage({
                       key={member.id}
                       member={member}
                       isSelected={member.id === resolvedSelectedId}
+                      sanctuaryTheme={activeTheme}
                       onSelect={handleSelectMember}
                     />
                   ))}
@@ -1034,6 +1100,7 @@ export function ForgePage({
                 members={activeMembers}
                 selectedMemberId={resolvedSelectedId}
                 entityByMemberId={entityByMemberId}
+                sanctuaryTheme={activeTheme}
                 onSelect={handleSelectMember}
               />
             ) : null}
@@ -1042,6 +1109,7 @@ export function ForgePage({
               selectedSessionId={selectedSessionId}
               onSelectSessionId={selectSession}
               writeDisabled={writeDisabled}
+              sanctuaryTheme={activeTheme}
               canDismissFromShrine={canDismissSelectedFromShrine}
               onDismissFromShrine={handleDismissFromShrine}
               onAssignMember={onAssignMember}
@@ -1099,7 +1167,7 @@ export function ForgePage({
           onClick={() => handleSwitchViewMode(viewMode === "room" ? "list" : "room")}
         >
           <ListIcon />
-          {viewMode === "room" ? <T>Team list</T> : <T>Temple</T>}
+          {viewMode === "room" ? <T>Team list</T> : copy.roomViewLabel}
         </Button>
       </footer>
 
@@ -1107,6 +1175,7 @@ export function ForgePage({
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
           <SheetPopup
             data-forge-theme=""
+            data-sanctuary-theme={activeTheme}
             side="right"
             finalFocus={() => (openerRef.current?.isConnected ? openerRef.current : true)}
           >
@@ -1122,6 +1191,7 @@ export function ForgePage({
               selectedSessionId={selectedSessionId}
               onSelectSessionId={selectSession}
               writeDisabled={writeDisabled}
+              sanctuaryTheme={activeTheme}
               canDismissFromShrine={canDismissSelectedFromShrine}
               onDismissFromShrine={handleDismissFromShrine}
               onAssignMember={onAssignMember}

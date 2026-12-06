@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { SANCTUARY_THEME_STORAGE_KEY } from "../../hooks/useSanctuaryTheme";
 import { ROUNDTABLE_MAP_CONFIG } from "./assets/pixelAssets";
 import { ForgePage } from "./ForgePage";
 import { ForgePixelSprite, ForgeScene, ForgeSoulOrbIcon } from "./ForgeScene";
@@ -1510,5 +1511,179 @@ describe("ForgeScene and ForgePage", () => {
     expect(afterStation?.dataset.slotId).toBe("code_1");
     expect(afterStation?.style.left).toBe(`${eldenSlot.xPercent}%`);
     expect(afterStation?.style.top).toBe(`${eldenSlot.yPercent}%`);
+  });
+
+  it("switches sanctuary theme live from ForgePage toolbar, preserves selection & dismissed errors, persists on remount, and recovers from corrupt storage", async () => {
+    const previousTheme = localStorage.getItem(SANCTUARY_THEME_STORAGE_KEY);
+    const previousDismissed = localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+    localStorage.removeItem(SANCTUARY_THEME_STORAGE_KEY);
+    localStorage.removeItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (previousTheme === null) localStorage.removeItem(SANCTUARY_THEME_STORAGE_KEY);
+        else localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, previousTheme);
+        if (previousDismissed === null) localStorage.removeItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY);
+        else localStorage.setItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY, previousDismissed);
+      },
+    };
+
+    await page.viewport(1280, 800);
+    const runningBot: ForgeSceneMember = {
+      id: "live-knight",
+      name: "Chiến Binh",
+      roleLabel: "Triển khai",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "running",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "s-live",
+          threadId: "t-live",
+          title: "Chạy",
+          goal: "Giữ chọn",
+          status: "running",
+          updatedAt: "2026-12-03T11:59:50.000Z",
+        },
+      ],
+    };
+    const dismissedBot: ForgeSceneMember = {
+      id: "dismissed-err",
+      name: "Bot Đã Ẩn",
+      roleLabel: "Kiểm thử",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "s-err-1",
+          threadId: "t-err-1",
+          title: "Lỗi 1",
+          goal: "Đã ẩn",
+          status: "error",
+          updatedAt: "2026-12-03T11:58:00.000Z",
+        },
+      ],
+    };
+    const activeErrBot: ForgeSceneMember = {
+      id: "active-err",
+      name: "Bot Lỗi Mới",
+      roleLabel: "Rà soát",
+      instructions: "",
+      spriteId: "crystal",
+      providerLabel: "AGY",
+      modelLabel: "gemini-3-pro",
+      status: "error",
+      activeSessionCount: 0,
+      sessions: [
+        {
+          id: "s-err-2",
+          threadId: "t-err-2",
+          title: "Lỗi 2",
+          goal: "Cần ẩn",
+          status: "error",
+          updatedAt: "2026-12-03T11:59:00.000Z",
+        },
+      ],
+    };
+
+    {
+      await using screen = await render(
+        <ForgePage
+          projectName="Live Theme Switch"
+          projectScopeKey="live-theme-switch"
+          members={[runningBot, dismissedBot, activeErrBot]}
+          handoffs={[]}
+          initialSelectedMemberId="dismissed-err"
+          nowMs={BASE_NOW_MS}
+        />,
+        { router: "/forge" },
+      );
+
+      // Dismiss first error orb under Cổ Tự
+      await userEvent.click(screen.getByRole("button", { name: "Dismiss from shrine" }));
+      expect(
+        screen.container.querySelector(
+          '[data-slot="forge-scene"] [data-member-id="dismissed-err"]',
+        ),
+      ).toBeNull();
+
+      // Select activeErrBot, then switch live to Hội Bàn Tròn via toolbar combobox
+      await userEvent.click(screen.getByRole("button", { name: /Bot Lỗi Mới · Soul orb error/i }));
+      const themeSelect = screen.getByRole("combobox", { name: "Sanctuary theme" });
+      await expect.element(themeSelect).toHaveValue("wukong");
+      await themeSelect.selectOptions("elden");
+
+      const pageRoot = screen.container.querySelector<HTMLElement>('[data-slot="forge-page"]');
+      expect(pageRoot?.dataset.sanctuaryTheme).toBe("elden");
+      await expect.element(screen.getByRole("heading", { name: "Roundtable Hold" })).toBeVisible();
+      await expect
+        .element(screen.getByRole("button", { name: "Roundtable", exact: true }).first())
+        .toBeVisible();
+      expect(screen.container.querySelector("canvas")?.getAttribute("aria-label")).toBe(
+        "Roundtable Hold pixel sanctuary scene",
+      );
+      expect(
+        screen.container
+          .querySelector<HTMLImageElement>(
+            '[data-slot="forge-roster-panel"] [data-sprite-id="iron"] img',
+          )
+          ?.getAttribute("src"),
+      ).toContain("elden-knight");
+
+      // Preserved dismissed error orb stays hidden, selected bot stays activeErrBot with Elden dismiss copy
+      expect(
+        screen.container.querySelector(
+          '[data-slot="forge-scene"] [data-member-id="dismissed-err"]',
+        ),
+      ).toBeNull();
+      await expect
+        .element(screen.getByRole("button", { name: "Dismiss from Grace" }))
+        .toBeVisible();
+    }
+
+    // Remount restores persisted "elden" theme
+    {
+      await using screen = await render(
+        <ForgePage
+          projectName="Live Theme Switch"
+          projectScopeKey="live-theme-switch"
+          members={[runningBot]}
+          handoffs={[]}
+          nowMs={BASE_NOW_MS}
+        />,
+        { router: "/forge" },
+      );
+      await expect.element(screen.getByRole("heading", { name: "Roundtable Hold" })).toBeVisible();
+      expect(
+        screen.container.querySelector<HTMLElement>('[data-slot="forge-page"]')?.dataset
+          .sanctuaryTheme,
+      ).toBe("elden");
+    }
+
+    // Corrupt / unknown storage value falls back cleanly to "wukong"
+    localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, JSON.stringify("bloodborne"));
+    await using fallbackScreen = await render(
+      <ForgePage
+        projectName="Live Theme Switch"
+        projectScopeKey="live-theme-switch"
+        members={[runningBot]}
+        handoffs={[]}
+        nowMs={BASE_NOW_MS}
+      />,
+      { router: "/forge" },
+    );
+    await expect
+      .element(fallbackScreen.getByRole("heading", { name: "Ancient Temple" }))
+      .toBeVisible();
+    expect(
+      fallbackScreen.container.querySelector<HTMLElement>('[data-slot="forge-page"]')?.dataset
+        .sanctuaryTheme,
+    ).toBe("wukong");
   });
 });

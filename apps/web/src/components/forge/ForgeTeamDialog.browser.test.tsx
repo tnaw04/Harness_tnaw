@@ -12,6 +12,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { SANCTUARY_THEME_STORAGE_KEY } from "../../hooks/useSanctuaryTheme";
 import { ForgeTeamDialog } from "./ForgeTeamDialog";
 
 const projectId = ProjectId.make("forge-demo");
@@ -165,5 +166,46 @@ describe("Temple team configuration", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Archive bot" }));
     await expect.element(dialog.getByText("Bot xem lại")).not.toBeInTheDocument();
     expect(archive).toHaveBeenCalledOnce();
+  });
+
+  it("renders Roundtable Hold title, Elden archetype labels, and data-sanctuary-theme='elden' when elden theme is active", async () => {
+    const previous = localStorage.getItem(SANCTUARY_THEME_STORAGE_KEY);
+    localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, JSON.stringify("elden"));
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem(SANCTUARY_THEME_STORAGE_KEY);
+        else localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, previous);
+      },
+    };
+
+    await using _screen = await render(
+      <ForgeTeamDialog
+        open
+        projectId={projectId}
+        members={[reviewer]}
+        providers={[provider]}
+        canEdit
+        onOpenChange={() => undefined}
+        onSave={async () => reviewer}
+        onArchive={async () => reviewer}
+        onOpenProviders={() => undefined}
+      />,
+    );
+
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog).toHaveAttribute("data-sanctuary-theme", "elden");
+    await expect.element(dialog.getByRole("heading", { name: "Roundtable team" })).toBeVisible();
+    await userEvent.click(dialog.getByRole("button", { name: "Add bot" }));
+
+    const spriteSelect = dialog.getByRole("combobox", { name: "Sprite" });
+    await expect
+      .element(spriteSelect.getByRole("option", { name: "Tarnished Knight", exact: true }))
+      .toHaveAttribute("value", "iron");
+    await expect
+      .element(spriteSelect.getByRole("option", { name: "Glintstone Mage", exact: true }))
+      .toHaveAttribute("value", "copper");
+    await expect
+      .element(spriteSelect.getByRole("option", { name: "Finger Maiden", exact: true }))
+      .toHaveAttribute("value", "crystal");
   });
 });

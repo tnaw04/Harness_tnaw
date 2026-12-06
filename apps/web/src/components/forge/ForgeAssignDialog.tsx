@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
 import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -61,6 +62,7 @@ export function ForgeAssignDialog({
   onAssign,
   onAccepted,
 }: ForgeAssignDialogProps) {
+  const [sanctuaryTheme] = useSanctuaryTheme();
   const [memberId, setMemberId] = useState(initialMemberId);
   const [brief, setBrief] = useState(initialBrief);
   const [requestId, setRequestId] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export function ForgeAssignDialog({
         if (!open && !pending.current) onClose();
       }}
     >
-      <DialogPopup data-forge-theme="">
+      <DialogPopup data-forge-theme="" data-sanctuary-theme={sanctuaryTheme}>
         <DialogHeader>
           <DialogTitle>
             <T>Assign task</T>
@@ -165,7 +167,12 @@ export function ForgeAssignDialog({
             {recipient ? (
               <>
                 <div className="flex items-center gap-3">
-                  <ForgePixelSprite spriteId={recipient.member.spriteId} frame={0} scale={1} />
+                  <ForgePixelSprite
+                    spriteId={recipient.member.spriteId}
+                    frame={0}
+                    scale={1}
+                    sanctuaryTheme={sanctuaryTheme}
+                  />
                   <div className="min-w-0">
                     <p className="font-medium">{recipient.member.name}</p>
                     <p className="text-sm text-muted-foreground">

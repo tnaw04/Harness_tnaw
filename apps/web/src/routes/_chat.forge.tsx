@@ -32,6 +32,7 @@ import {
 import { ForgePage } from "../components/forge/ForgePage";
 import { ForgeTeamDialog } from "../components/forge/ForgeTeamDialog";
 import { ForgeWorkflowPanel } from "../components/forge/ForgeWorkflowPanel";
+import { useSanctuaryCopy } from "../components/forge/sanctuaryThemeCopy";
 import {
   isForgeSessionActive,
   resolveAggregatedMemberStatus,
@@ -53,6 +54,7 @@ import {
 } from "../hooks/useHandleNewThread";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "../hooks/useLiveRefresh";
+import { useSanctuaryTheme } from "../hooks/useSanctuaryTheme";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { formatProviderDriverKindLabel } from "../providerModels";
 import { useRightPanelStore } from "../rightPanelStore";
@@ -92,6 +94,8 @@ function ForgeWorkspaceModelProbe({
 
 function ForgeRouteView() {
   const gt = useGT();
+  const [sanctuaryTheme] = useSanctuaryTheme();
+  const sanctuaryCopy = useSanctuaryCopy(sanctuaryTheme);
   const { project: projectKey } = Route.useSearch();
   const navigate = Route.useNavigate();
   const projects = useProjects();
@@ -282,7 +286,7 @@ function ForgeRouteView() {
       configError,
     });
   }
-  const area = workspaceAreaProps("home", 1, gt("Ancient Temple"));
+  const area = workspaceAreaProps("home", 1, sanctuaryCopy.roomTitle);
 
   function openProviderSettings(instanceId?: ProviderInstanceId) {
     if (!project) return;
@@ -312,7 +316,12 @@ function ForgeRouteView() {
 
   return (
     <SidebarInset {...area} role="main" className="h-dvh min-h-0 overflow-hidden">
-      <WorkspacePageHeader electron className="bg-forge-surface" />
+      <WorkspacePageHeader
+        electron
+        data-forge-theme=""
+        data-sanctuary-theme={sanctuaryTheme}
+        className="bg-forge-surface"
+      />
       <ForgePage
         projectName={selected?.project.title ?? null}
         projectScopeKey={selected?.key ?? "default"}

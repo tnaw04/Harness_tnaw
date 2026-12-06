@@ -6,6 +6,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { LAST_USED_PROJECT_STORAGE_KEY } from "../../hooks/useHandleNewThread";
+import { SANCTUARY_THEME_STORAGE_KEY } from "../../hooks/useSanctuaryTheme";
 import { getRouter } from "../../router";
 
 const state = vi.hoisted(() => ({
@@ -148,5 +149,21 @@ describe("Forge desktop navigation", () => {
     await expect
       .element(selector.getByRole("option", { name: "Harness · desktop" }))
       .toBeInTheDocument();
+  });
+
+  it("renders Roundtable Hold landmark and heading on /forge when elden sanctuary theme is stored", async () => {
+    const previous = localStorage.getItem(SANCTUARY_THEME_STORAGE_KEY);
+    localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, JSON.stringify("elden"));
+    using _cleanup = {
+      [Symbol.dispose]() {
+        if (previous === null) localStorage.removeItem(SANCTUARY_THEME_STORAGE_KEY);
+        else localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, previous);
+      },
+    };
+
+    const { screen } = await openRoute("/forge");
+    await using rendered = screen;
+    await expect.element(rendered.getByRole("main", { name: "Roundtable Hold" })).toBeVisible();
+    await expect.element(rendered.getByRole("heading", { name: "Roundtable Hold" })).toBeVisible();
   });
 });

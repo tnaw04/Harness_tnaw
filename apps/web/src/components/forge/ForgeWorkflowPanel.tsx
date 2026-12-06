@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import { T } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
 import { randomUUID } from "../../lib/utils";
 import { Button } from "../ui/button";
 import {
@@ -86,6 +87,7 @@ export function ForgeWorkflowPanel({
   onOpenThread,
   canOpenThread,
 }: ForgeWorkflowPanelProps) {
+  const [sanctuaryTheme] = useSanctuaryTheme();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ForgeWorkflowError | ForgeTeamError | "unknown" | null>(
@@ -286,7 +288,11 @@ export function ForgeWorkflowPanel({
         if (!locked.current) onOpenChange(next);
       }}
     >
-      <DialogPopup data-forge-theme="" className="max-h-[calc(100dvh-2rem)] sm:max-w-2xl">
+      <DialogPopup
+        data-forge-theme=""
+        data-sanctuary-theme={sanctuaryTheme}
+        className="max-h-[calc(100dvh-2rem)] sm:max-w-2xl"
+      >
         <DialogHeader>
           <DialogTitle>
             <T>Workflows</T>
