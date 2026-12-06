@@ -1,6 +1,6 @@
-# Hướng đồ họa pixel — Cổ Tự (Black Myth: Wukong)
+# Hướng đồ họa pixel — Cổ Tự & Hội Bàn Tròn
 
-Giao diện phòng điều phối của `Harness_tnaw` sử dụng chủ đề **Cổ Tự (Black Myth: Wukong)** — English: **Ancient Temple** — kết hợp bản đồ nền pixel `16:9` vẽ qua `<canvas>` và lớp thực thể tương tác React/HTML theo **Cơ chế 2: Triệu hồi & Phân thân (`Summon & Clone`)**. Xem thiết kế tổng thể tại [Thiết kế Cổ Tự (Black Myth: Wukong)](./07-thiet-ke-co-tu-wukong.md) và cấu hình tập trung tại [`pixelAssets.ts`](../../apps/web/src/components/forge/assets/pixelAssets.ts).
+Giao diện phòng điều phối của `Harness_tnaw` hỗ trợ chuyển đổi trực tiếp giữa hai chủ đề pixel-art lưu theo thiết bị (`useSanctuaryTheme`, khóa `localStorage` `"harness:sanctuary-theme"`): mặc định **Cổ Tự (Black Myth: Wukong / Ancient Temple)** và **Hội Bàn Tròn (Elden Ring / Roundtable Hold)**. Cả hai chủ đề dùng chung khung bản đồ nền pixel `16:9` vẽ qua `<canvas>` kết hợp lớp thực thể tương tác React/HTML theo **Cơ chế 2: Triệu hồi & Phân thân (`Summon & Clone`)**. Xem thiết kế tại [Thiết kế Cổ Tự](./07-thiet-ke-co-tu-wukong.md), [Thiết kế Hội Bàn Tròn & Đổi chủ đề](./08-thiet-ke-hoi-ban-tron-va-doi-chu-de.md) và registry `SANCTUARY_THEMES` tại [`pixelAssets.ts`](../../apps/web/src/components/forge/assets/pixelAssets.ts).
 
 ## Bối cảnh và bố cục
 
@@ -60,16 +60,41 @@ Sân Cổ Tự ánh xạ trạng thái phiên thật sang 5 trạng thái hiển
   - Khung `2` (`#E05A4F` — `error`): `error`, `misconfigured` (có nút **Ẩn khỏi sân** lưu cục bộ theo chữ ký lỗi và tự hiện lại khi phát sinh lỗi mới).
 - **Bàn giao (`handoffs`)**: Khi cả nguồn và đích đều hiện trên sân, vẽ đường cung và cuộn thư `scroll.png` (`32×16` px, 2 khung `16×16` px) chạy một lượt rồi dừng; nếu một trong hai bên đang `DORMANT`, chuyển sang hiển thị dạng `feed-only`.
 
+## Chủ đề Hội Bàn Tròn (Elden Ring) và Chuyển đổi Trực tiếp
+
+Khi chuyển chủ đề sang `"elden"` (qua ô chọn **Chủ đề phòng** trên thanh tiêu đề `ForgePage` hoặc **Cài đặt → Giao diện** trên desktop), thuộc tính `[data-sanctuary-theme="elden"]` được gắn lên toàn bộ vùng `.forge-theme` và hộp thoại `[data-forge-theme]`, kích hoạt bộ biến runtime `--color-forge-*` (khai báo trong `@theme` tại [`index.css`](../../apps/web/src/index.css)) và chiếu lại tọa độ bot sang `ROUNDTABLE_MAP_CONFIG` mà không triệu hồi lại giả hay làm mất bộ đếm `30s` của trạng thái hoàn thành.
+
+- **Bản đồ nền**: `roundtable-base-map.png` (`384×216` px, `16:9`), đại sảnh đá Gothic tối với vòm tường bắc và **Bàn Tròn** có lửa vàng **Site of Grace** tại tâm `(51%, 56%)` (`orbRadiusXPercent: 17`, `orbRadiusYPercent: 21`).
+- **6 trạm làm việc (`ROUNDTABLE_MAP_CONFIG.workSlots`)**:
+  - Bên trái (`code`): `code_1` `(22%, 55%)`, `code_2` `(22%, 80%)` (khu đe rèn và giá kiếm).
+  - Phía trên (`read`): `read_1` `(25%, 38%)`, `read_2` `(75%, 38%)` (khu thư viện và đèn tinh thể Glintstone).
+  - Bên phải (`run`): `run_1` `(83%, 55%)`, `run_2` `(83%, 80%)` (hai vòng rune vàng nghi thức).
+
+| Mục đích (`[data-sanctuary-theme="elden"]`)   | Mã màu trong `index.css`          |
+| --------------------------------------------- | --------------------------------- |
+| Nền / bề mặt đá phiến (`bg` / `surface`)      | `#111419` / `#1b2028`             |
+| Bề mặt nổi / chìm (`raised` / `deep`)         | `#262d38` / `#151920`             |
+| Viền đá thép (`border`)                       | `#4a5568`                         |
+| Chữ chính / phụ / mờ (`ink*`)                 | `#ebe7de` / `#c4cad4` / `#9aa5b5` |
+| Vàng Erdtree / Site of Grace (`ember`)        | `#f0c46a`                         |
+| Đỏ Scarlet (`danger` / `danger-ink`)          | `#d64e46` / `#ffb4ae`             |
+| Đốm Grace (`attention` / `waiting` / `error`) | `#F0C46A` / `#63B8FF` / `#E05A52` |
+
+Màu hào quang theo nhà cung cấp (`Codex #5ce0c8`, `Claude #f0a35c`, `AGY #b996f7`) được giữ nguyên trên cả hai chủ đề.
+
+| `spriteId` | Nhân vật Hội Bàn Tròn (VN / EN)      | Vai trò trạm | Tệp spritesheet    |
+| ---------- | ------------------------------------ | ------------ | ------------------ |
+| `iron`     | Hiệp sĩ / Tarnished Knight           | `code`       | `elden-knight.png` |
+| `copper`   | Pháp sư Glintstone / Glintstone Mage | `read`       | `elden-mage.png`   |
+| `crystal`  | Vu Nữ / Finger Maiden                | `run`        | `elden-maiden.png` |
+
 ## Bộ asset và quy tắc hiệu năng
 
 Toàn bộ asset nằm trong `apps/web/src/components/forge/assets/`:
 
-- `temple-base-map.png` (`384×216` px): bản đồ nền Cổ Tự `16:9`.
-- `wukong-destined.png`, `wukong-taoist.png`, `wukong-alchemist.png` (`192×48` px): 3 spritesheet nhân vật, 4 khung `48×48` px.
-- `summon-fx.png` (`240×48` px): 5 khung hiệu ứng triệu hồi / tan biến `48×48` px.
-- `soul-orbs.png` (`48×16` px): 3 biến thể đốm sáng linh hồn `16×16` px.
-- `scroll.png` (`32×16` px): 2 khung cuộn thư bàn giao `16×16` px.
-- `status-icons.png` (`128×16` px): 8 biểu tượng trạng thái `16×16` px.
+- **Cổ Tự (`wukong`)**: `temple-base-map.png` (`384×216`), `wukong-destined.png` / `wukong-taoist.png` / `wukong-alchemist.png` (`192×48`), `summon-fx.png` (`240×48`), `soul-orbs.png` (`48×16`).
+- **Hội Bàn Tròn (`elden`)**: `roundtable-base-map.png` (`384×216`), `elden-knight.png` / `elden-mage.png` / `elden-maiden.png` (`192×48`), `elden-summon-fx.png` (`240×48`), `elden-soul-orbs.png` (`48×16`).
+- **Dùng chung**: `scroll.png` (`32×16`, 2 khung cuộn bàn giao) và `status-icons.png` (`128×16`, 8 biểu tượng trạng thái).
 
 Quy tắc dựng hình và tiếp cận:
 
