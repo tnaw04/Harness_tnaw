@@ -1,9 +1,13 @@
+import appCss from "~/index.css?inline";
+
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { ROUNDTABLE_MAP_CONFIG } from "./assets/pixelAssets";
 import { ForgePage } from "./ForgePage";
 import { ForgePixelSprite, ForgeScene, ForgeSoulOrbIcon } from "./ForgeScene";
+import { useSanctuaryThemeOptionLabel } from "./sanctuaryThemeCopy";
 import { FORGE_DISMISSED_ERRORS_STORAGE_KEY } from "./forgeDismissedErrors";
 import {
   DISMISSING_DURATION_MS,
@@ -1326,5 +1330,185 @@ describe("ForgeScene and ForgePage", () => {
       screen.container.querySelector('[data-slot="forge-scene"] [data-member-id="err-bot"]'),
     ).toBeNull();
     expect(JSON.parse(localStorage.getItem(FORGE_DISMISSED_ERRORS_STORAGE_KEY)!)).toEqual(seeded);
+  });
+
+  it("renders Elden Roundtable Hold sprites, soul orbs, runtime CSS palette, and empty copy under sanctuaryTheme='elden'", async () => {
+    const runningBot: ForgeSceneMember = {
+      id: "knight-1",
+      name: "Hiệp Sĩ Codex",
+      roleLabel: "Triển khai",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "running",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "s-k1",
+          threadId: "t-k1",
+          title: "Rèn mã",
+          goal: "Viết test",
+          status: "running",
+          updatedAt: "2026-12-03T11:59:50.000Z",
+        },
+      ],
+    };
+    const waitingOrbBot: ForgeSceneMember = {
+      id: "mage-1",
+      name: "Pháp Sư Claude",
+      roleLabel: "Nghiên cứu",
+      instructions: "",
+      spriteId: "copper",
+      providerLabel: "Claude",
+      modelLabel: "claude-sonnet-4-6",
+      status: "awaiting_approval",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "s-m1",
+          threadId: "t-m1",
+          title: "Chờ duyệt",
+          goal: "Xin xác nhận",
+          status: "awaiting_approval",
+          updatedAt: "2026-12-03T11:59:50.000Z",
+        },
+      ],
+    };
+
+    function ThemeOptionLabelsProbe() {
+      return (
+        <span data-slot="theme-option-labels">
+          {useSanctuaryThemeOptionLabel("wukong")} | {useSanctuaryThemeOptionLabel("elden")}
+        </span>
+      );
+    }
+
+    await using screen = await render(
+      <div className="forge-theme" data-sanctuary-theme="elden">
+        <style>{appCss}</style>
+        <ThemeOptionLabelsProbe />
+        <ForgeScene
+          sanctuaryTheme="elden"
+          members={[runningBot, waitingOrbBot]}
+          selectedMemberId="knight-1"
+          reducedMotion={false}
+          nowMs={BASE_NOW_MS}
+          onSelectMember={vi.fn()}
+        />
+      </div>,
+      { router: "/forge" },
+    );
+
+    const sceneEl = screen.container.querySelector<HTMLElement>('[data-slot="forge-scene"]');
+    expect(sceneEl?.dataset.sanctuaryTheme).toBe("elden");
+    expect(screen.container.querySelector('[data-slot="theme-option-labels"]')?.textContent).toBe(
+      "Ancient Temple | Roundtable Hold",
+    );
+
+    const canvas = screen.container.querySelector("canvas");
+    expect(canvas?.getAttribute("aria-label")).toBe("Roundtable Hold pixel sanctuary scene");
+
+    const spriteImg = screen.container.querySelector<HTMLImageElement>(
+      '[data-sprite-id="iron"] img',
+    );
+    expect(spriteImg?.getAttribute("src")).toContain("elden-knight");
+
+    const orbImg = screen.container.querySelector<HTMLImageElement>(
+      '[data-soul-orb-variant="attention"] img',
+    );
+    expect(orbImg?.getAttribute("src")).toContain("elden-soul-orbs");
+
+    // Verify @theme runtime CSS override (NOT baked Wukong #121417 / #e8b85a from @theme inline)
+    const computedScene = window.getComputedStyle(sceneEl!);
+    expect(computedScene.backgroundColor).toBe("rgb(17, 20, 25)");
+    expect(computedScene.getPropertyValue("--color-forge-ember").trim().toLowerCase()).toBe(
+      "#f0c46a",
+    );
+
+    // Verify Roundtable Hold empty no_project copy
+    await screen.rerender(
+      <div className="forge-theme" data-sanctuary-theme="elden">
+        <ForgeScene
+          sanctuaryTheme="elden"
+          members={[]}
+          selectedMemberId={null}
+          reducedMotion={false}
+          nowMs={BASE_NOW_MS}
+          emptyMode="no_project"
+          onSelectMember={vi.fn()}
+        />
+      </div>,
+    );
+    await expect
+      .element(
+        screen.getByText(
+          "Open a project folder to set up your Roundtable Hold team and assign tasks.",
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it("re-projects an active bot to Roundtable Hold slot coordinates without re-triggering SUMMONING on live theme switch", async () => {
+    const runningBot: ForgeSceneMember = {
+      id: "active-knight",
+      name: "Bot Đang Chạy",
+      roleLabel: "Triển khai",
+      instructions: "",
+      spriteId: "iron",
+      providerLabel: "Codex",
+      modelLabel: "gpt-5.4",
+      status: "running",
+      activeSessionCount: 1,
+      sessions: [
+        {
+          id: "s-run",
+          threadId: "t-run",
+          title: "Chạy thật",
+          goal: "Giữ phiên",
+          status: "running",
+          updatedAt: "2026-12-03T11:59:50.000Z",
+        },
+      ],
+    };
+
+    await using screen = await render(
+      <ForgeScene
+        sanctuaryTheme="wukong"
+        members={[runningBot]}
+        selectedMemberId="active-knight"
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS}
+        onSelectMember={vi.fn()}
+      />,
+      { router: "/forge" },
+    );
+
+    const beforeStation = screen.container.querySelector<HTMLElement>(
+      '[data-member-id="active-knight"]',
+    );
+    expect(beforeStation?.dataset.visualState).toBe("ACTIVE");
+    const slotId = beforeStation?.dataset.slotId;
+    expect(slotId).toBe("code_1");
+
+    await screen.rerender(
+      <ForgeScene
+        sanctuaryTheme="elden"
+        members={[runningBot]}
+        selectedMemberId="active-knight"
+        reducedMotion={false}
+        nowMs={BASE_NOW_MS + 100}
+        onSelectMember={vi.fn()}
+      />,
+    );
+
+    const afterStation = screen.container.querySelector<HTMLElement>(
+      '[data-member-id="active-knight"]',
+    );
+    const eldenSlot = ROUNDTABLE_MAP_CONFIG.workSlots.find((slot) => slot.id === "code_1")!;
+    expect(afterStation?.dataset.visualState).toBe("ACTIVE");
+    expect(afterStation?.dataset.slotId).toBe("code_1");
+    expect(afterStation?.style.left).toBe(`${eldenSlot.xPercent}%`);
+    expect(afterStation?.style.top).toBe(`${eldenSlot.yPercent}%`);
   });
 });

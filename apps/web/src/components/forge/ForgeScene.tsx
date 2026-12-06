@@ -1,16 +1,18 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 
+import { type SanctuaryThemeId, useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
 import { Button } from "../ui/button";
 import {
   FORGE_CANVAS_HEIGHT,
   FORGE_CANVAS_WIDTH,
-  FORGE_PIXEL_ASSETS,
   FORGE_SOUL_ORB_SIZE,
   FORGE_SPRITE_FRAME_SIZE,
+  getSanctuaryTheme,
   renderForgeRoomCanvas,
   type ForgeCanvasTransitionEffect,
 } from "./assets/pixelAssets";
+import { useSanctuaryCopy } from "./sanctuaryThemeCopy";
 import {
   reconcileSummonLayout,
   resolveActiveHandoffCue,
@@ -27,6 +29,7 @@ import {
 } from "./forgeSceneState";
 
 export interface ForgeSceneProps {
+  readonly sanctuaryTheme?: SanctuaryThemeId;
   readonly members: readonly ForgeSceneMember[];
   readonly selectedMemberId: string | null;
   readonly reducedMotion: boolean;
@@ -44,13 +47,8 @@ const EMPTY_HANDOFFS: readonly ForgeSceneHandoff[] = [];
 const EMPTY_DISMISSED_KEYS: ReadonlySet<string> = new Set();
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-const SOUL_ORB_ACCENT_HEX: Readonly<Record<SoulOrbVariant, string>> = {
-  attention: "#F0B95B",
-  waiting: "#6AD3D6",
-  error: "#E05A4F",
-};
-
 interface LayoutTrack {
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly members: readonly ForgeSceneMember[];
   readonly dismissedErrorKeys: ReadonlySet<string>;
   readonly reducedMotion: boolean;
@@ -101,15 +99,18 @@ export function useForgeStatusLabel(status: ForgeMemberActivityStatus): string {
   }
 }
 
-export function ForgePixelSprite({
+function ThemedForgePixelSprite({
   spriteId,
   frame,
-  scale = 2,
+  scale,
+  sanctuaryTheme,
 }: {
   readonly spriteId: ForgeSpriteId;
   readonly frame: 0 | 1 | 2 | 3;
-  readonly scale?: 1 | 2;
+  readonly scale: 1 | 2;
+  readonly sanctuaryTheme: SanctuaryThemeId;
 }) {
+  const assets = getSanctuaryTheme(sanctuaryTheme).assets;
   const pixelSize = scale === 1 ? 32 : FORGE_SPRITE_FRAME_SIZE;
   const sheetWidth = pixelSize * 4;
   return (
@@ -123,7 +124,7 @@ export function ForgePixelSprite({
         alt=""
         aria-hidden="true"
         draggable={false}
-        src={FORGE_PIXEL_ASSETS.sprites[spriteId]}
+        src={assets.sprites[spriteId]}
         className="pointer-events-none block max-w-none select-none [image-rendering:pixelated]"
         style={{
           width: sheetWidth,
@@ -135,7 +136,58 @@ export function ForgePixelSprite({
   );
 }
 
-export function ForgeSoulOrbIcon({ variant }: { readonly variant: SoulOrbVariant }) {
+function StoredForgePixelSprite({
+  spriteId,
+  frame,
+  scale,
+}: {
+  readonly spriteId: ForgeSpriteId;
+  readonly frame: 0 | 1 | 2 | 3;
+  readonly scale: 1 | 2;
+}) {
+  const [storedTheme] = useSanctuaryTheme();
+  return (
+    <ThemedForgePixelSprite
+      spriteId={spriteId}
+      frame={frame}
+      scale={scale}
+      sanctuaryTheme={storedTheme}
+    />
+  );
+}
+
+export function ForgePixelSprite({
+  spriteId,
+  frame,
+  scale = 2,
+  sanctuaryTheme,
+}: {
+  readonly spriteId: ForgeSpriteId;
+  readonly frame: 0 | 1 | 2 | 3;
+  readonly scale?: 1 | 2;
+  readonly sanctuaryTheme?: SanctuaryThemeId;
+}) {
+  if (sanctuaryTheme !== undefined) {
+    return (
+      <ThemedForgePixelSprite
+        spriteId={spriteId}
+        frame={frame}
+        scale={scale}
+        sanctuaryTheme={sanctuaryTheme}
+      />
+    );
+  }
+  return <StoredForgePixelSprite spriteId={spriteId} frame={frame} scale={scale} />;
+}
+
+function ThemedForgeSoulOrbIcon({
+  variant,
+  sanctuaryTheme,
+}: {
+  readonly variant: SoulOrbVariant;
+  readonly sanctuaryTheme: SanctuaryThemeId;
+}) {
+  const assets = getSanctuaryTheme(sanctuaryTheme).assets;
   const iconIndex = resolveSoulOrbIconIndex(variant);
   const orbSize = FORGE_SOUL_ORB_SIZE;
   const sheetWidth = orbSize * 3;
@@ -150,7 +202,7 @@ export function ForgeSoulOrbIcon({ variant }: { readonly variant: SoulOrbVariant
       <img
         alt=""
         draggable={false}
-        src={FORGE_PIXEL_ASSETS.soulOrbs}
+        src={assets.soulOrbs}
         className="pointer-events-none block max-w-none select-none [image-rendering:pixelated]"
         style={{
           width: sheetWidth,
@@ -162,8 +214,27 @@ export function ForgeSoulOrbIcon({ variant }: { readonly variant: SoulOrbVariant
   );
 }
 
+function StoredForgeSoulOrbIcon({ variant }: { readonly variant: SoulOrbVariant }) {
+  const [storedTheme] = useSanctuaryTheme();
+  return <ThemedForgeSoulOrbIcon variant={variant} sanctuaryTheme={storedTheme} />;
+}
+
+export function ForgeSoulOrbIcon({
+  variant,
+  sanctuaryTheme,
+}: {
+  readonly variant: SoulOrbVariant;
+  readonly sanctuaryTheme?: SanctuaryThemeId;
+}) {
+  if (sanctuaryTheme !== undefined) {
+    return <ThemedForgeSoulOrbIcon variant={variant} sanctuaryTheme={sanctuaryTheme} />;
+  }
+  return <StoredForgeSoulOrbIcon variant={variant} />;
+}
+
 export function ForgeStatusPixelIcon({ status }: { readonly status: ForgeMemberActivityStatus }) {
   const iconIndex = resolveStatusIconIndex(status);
+  const statusIconsUrl = getSanctuaryTheme("wukong").assets.statusIcons;
   return (
     <span
       data-status-icon={status}
@@ -173,7 +244,7 @@ export function ForgeStatusPixelIcon({ status }: { readonly status: ForgeMemberA
       <img
         alt=""
         draggable={false}
-        src={FORGE_PIXEL_ASSETS.statusIcons}
+        src={statusIconsUrl}
         className="pointer-events-none block max-w-none select-none [image-rendering:pixelated]"
         style={{
           width: 128,
@@ -189,11 +260,13 @@ function TempleCharacterButton({
   entity,
   isSelected,
   frame,
+  sanctuaryTheme,
   onSelect,
 }: {
   readonly entity: SummonEntityLayout;
   readonly isSelected: boolean;
   readonly frame: 0 | 1 | 2 | 3;
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
 }) {
   const gt = useGT();
@@ -240,16 +313,23 @@ function TempleCharacterButton({
         <span
           className="flex items-center justify-center rounded-md border px-1.5 py-1 shadow-md"
           style={{
-            backgroundColor: isSelected ? "rgba(39, 45, 50, 0.96)" : "rgba(18, 20, 23, 0.84)",
+            backgroundColor: isSelected
+              ? "color-mix(in srgb, var(--color-forge-surface-raised) 96%, transparent)"
+              : "color-mix(in srgb, var(--color-forge-bg) 86%, transparent)",
             borderColor: auraHex,
             boxShadow: isSelected
-              ? `0 0 0 2px #E8B85A, 0 0 10px ${auraHex}55`
+              ? `0 0 0 2px var(--color-forge-ember), 0 0 10px ${auraHex}55`
               : isClone
                 ? `0 0 8px ${auraHex}66`
                 : undefined,
           }}
         >
-          <ForgePixelSprite spriteId={member.spriteId} frame={frame} scale={2} />
+          <ForgePixelSprite
+            spriteId={member.spriteId}
+            frame={frame}
+            scale={2}
+            sanctuaryTheme={sanctuaryTheme}
+          />
         </span>
         {hasAttentionBadge ? (
           <span
@@ -294,16 +374,18 @@ function TempleCharacterButton({
 function TempleSoulOrbButton({
   entity,
   isSelected,
+  sanctuaryTheme,
   onSelect,
 }: {
   readonly entity: SummonEntityLayout;
   readonly isSelected: boolean;
+  readonly sanctuaryTheme: SanctuaryThemeId;
   readonly onSelect: (memberId: string, opener: HTMLElement | null) => void;
 }) {
   const gt = useGT();
   const { member, orbVariant } = entity;
   const variant: SoulOrbVariant = orbVariant ?? "attention";
-  const variantHex = SOUL_ORB_ACCENT_HEX[variant];
+  const variantHex = getSanctuaryTheme(sanctuaryTheme).soulOrbAccents[variant];
   const statusLabel = useForgeStatusLabel(member.status);
   const orbKindLabel =
     variant === "error"
@@ -334,14 +416,16 @@ function TempleSoulOrbButton({
       <span
         className="relative flex items-center justify-center rounded-full border p-1.5 shadow-md"
         style={{
-          backgroundColor: isSelected ? "rgba(39, 45, 50, 0.96)" : "rgba(18, 20, 23, 0.9)",
-          borderColor: isSelected ? "#E8B85A" : variantHex,
+          backgroundColor: isSelected
+            ? "color-mix(in srgb, var(--color-forge-surface-raised) 96%, transparent)"
+            : "color-mix(in srgb, var(--color-forge-bg) 90%, transparent)",
+          borderColor: isSelected ? "var(--color-forge-ember)" : variantHex,
           boxShadow: isSelected
-            ? `0 0 0 2px #E8B85A, 0 0 10px ${variantHex}66`
+            ? `0 0 0 2px var(--color-forge-ember), 0 0 10px ${variantHex}66`
             : `0 0 8px ${variantHex}55`,
         }}
       >
-        <ForgeSoulOrbIcon variant={variant} />
+        <ForgeSoulOrbIcon variant={variant} sanctuaryTheme={sanctuaryTheme} />
         <span
           aria-hidden="true"
           className="absolute -top-0.5 -right-0.5 size-2 rounded-full border border-forge-bg"
@@ -361,6 +445,7 @@ function TempleSoulOrbButton({
 }
 
 export function ForgeScene({
+  sanctuaryTheme,
   members,
   selectedMemberId,
   reducedMotion,
@@ -373,7 +458,10 @@ export function ForgeScene({
   onEmptyAction,
   writeDisabled = false,
 }: ForgeSceneProps) {
-  const gt = useGT();
+  const [storedTheme] = useSanctuaryTheme();
+  const activeTheme = sanctuaryTheme ?? storedTheme;
+  const theme = getSanctuaryTheme(activeTheme);
+  const copy = useSanctuaryCopy(activeTheme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const baseMapImageRef = useRef<HTMLImageElement | null>(null);
   const summonFxImageRef = useRef<HTMLImageElement | null>(null);
@@ -387,6 +475,7 @@ export function ForgeScene({
   );
 
   const [track, setTrack] = useState<LayoutTrack>(() => ({
+    sanctuaryTheme: activeTheme,
     members,
     dismissedErrorKeys,
     reducedMotion,
@@ -397,10 +486,12 @@ export function ForgeScene({
       nowMs: nowMs ?? Date.now(),
       reducedMotion,
       dismissedErrorKeys,
+      mapConfig: theme.mapConfig,
     }),
   }));
 
   const inputsChanged =
+    track.sanctuaryTheme !== activeTheme ||
     track.members !== members ||
     !areStringSetsEqual(track.dismissedErrorKeys, dismissedErrorKeys) ||
     track.reducedMotion !== reducedMotion ||
@@ -408,6 +499,7 @@ export function ForgeScene({
 
   if (inputsChanged) {
     setTrack((prev) => ({
+      sanctuaryTheme: activeTheme,
       members,
       dismissedErrorKeys,
       reducedMotion,
@@ -418,6 +510,7 @@ export function ForgeScene({
         nowMs: nowMs ?? Date.now(),
         reducedMotion,
         dismissedErrorKeys,
+        mapConfig: theme.mapConfig,
       }),
     }));
   }
@@ -436,7 +529,7 @@ export function ForgeScene({
   const nextExpiryMs = layout.nextExpiryMs;
   const hasActiveTransitions = layout.hasActiveTransitions;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads pixel sheet PNG images once for Canvas 2D rendering
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads pixel sheet PNG images for the active sanctuary theme for Canvas 2D rendering
   useEffect(() => {
     let active = true;
     const baseMap = new Image();
@@ -450,9 +543,9 @@ export function ForgeScene({
     baseMap.addEventListener("load", markLoaded);
     summonFx.addEventListener("load", markLoaded);
     scroll.addEventListener("load", markLoaded);
-    baseMap.src = FORGE_PIXEL_ASSETS.baseMap;
-    summonFx.src = FORGE_PIXEL_ASSETS.summonFx;
-    scroll.src = FORGE_PIXEL_ASSETS.scroll;
+    baseMap.src = theme.assets.baseMap;
+    summonFx.src = theme.assets.summonFx;
+    scroll.src = theme.assets.scroll;
     baseMapImageRef.current = baseMap;
     summonFxImageRef.current = summonFx;
     scrollImageRef.current = scroll;
@@ -462,7 +555,7 @@ export function ForgeScene({
       summonFx.removeEventListener("load", markLoaded);
       scroll.removeEventListener("load", markLoaded);
     };
-  }, []);
+  }, [theme.assets.baseMap, theme.assets.scroll, theme.assets.summonFx]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pauses animation loops when desktop window is hidden
   useEffect(() => {
@@ -492,6 +585,7 @@ export function ForgeScene({
             nowMs: currentNowMs,
             reducedMotion,
             dismissedErrorKeys: stabilizedDismissedErrorKeys,
+            mapConfig: getSanctuaryTheme(prev.sanctuaryTheme).mapConfig,
           }),
         }));
       },
@@ -517,6 +611,7 @@ export function ForgeScene({
           nowMs: currentNowMs,
           reducedMotion,
           dismissedErrorKeys: stabilizedDismissedErrorKeys,
+          mapConfig: getSanctuaryTheme(prev.sanctuaryTheme).mapConfig,
         }),
       }));
     }, 120);
@@ -604,6 +699,7 @@ export function ForgeScene({
         : null;
 
     renderForgeRoomCanvas(ctx, {
+      themeId: activeTheme,
       images: {
         baseMap: assetsLoadedTick >= 0 ? baseMapImageRef.current : null,
         summonFx: assetsLoadedTick >= 0 ? summonFxImageRef.current : null,
@@ -617,6 +713,7 @@ export function ForgeScene({
     });
   }, [
     activeHandoff,
+    activeTheme,
     animationTick,
     assetsLoadedTick,
     handoffProgress,
@@ -637,6 +734,7 @@ export function ForgeScene({
   return (
     <div
       data-slot="forge-scene"
+      data-sanctuary-theme={activeTheme}
       data-motion-mode={reducedMotion ? "reduced" : "normal"}
       data-visibility={documentVisible ? "visible" : "hidden"}
       className="forge-room-frame relative grid min-h-84 w-full flex-1 place-items-center overflow-hidden rounded-xl border border-forge-border bg-forge-bg"
@@ -646,9 +744,7 @@ export function ForgeScene({
           ref={canvasRef}
           width={FORGE_CANVAS_WIDTH}
           height={FORGE_CANVAS_HEIGHT}
-          aria-label={gt("Ancient Temple pixel sanctuary scene", {
-            $context: "aria label for the pixel art canvas",
-          })}
+          aria-label={copy.canvasAriaLabel}
           className="block size-full object-fill [image-rendering:pixelated]"
         />
 
@@ -660,7 +756,7 @@ export function ForgeScene({
             <img
               alt=""
               aria-hidden="true"
-              src={FORGE_PIXEL_ASSETS.scroll}
+              src={theme.assets.scroll}
               className="block h-4 w-8 max-w-none object-cover object-left [image-rendering:pixelated]"
             />
             <span>
@@ -676,6 +772,7 @@ export function ForgeScene({
                 key={entity.member.id}
                 entity={entity}
                 isSelected={entity.member.id === selectedMemberId}
+                sanctuaryTheme={activeTheme}
                 onSelect={onSelectMember}
               />
             );
@@ -693,6 +790,7 @@ export function ForgeScene({
               entity={entity}
               isSelected={entity.member.id === selectedMemberId}
               frame={frame}
+              sanctuaryTheme={activeTheme}
               onSelect={onSelectMember}
             />
           );
@@ -728,7 +826,7 @@ export function ForgeScene({
               </p>
               <p className="text-xs leading-relaxed text-forge-ink-muted">
                 {emptyMode === "no_project" ? (
-                  <T>Open a project folder to set up your Ancient Temple team and assign tasks.</T>
+                  copy.noProjectHint
                 ) : (
                   <T>
                     Add members using your connected Codex, Claude, or Antigravity CLIs and assign
