@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { TEMPLE_MAP_CONFIG } from "./assets/pixelAssets";
+import { ROUNDTABLE_MAP_CONFIG, TEMPLE_MAP_CONFIG } from "./assets/pixelAssets";
 import {
   COMPLETED_GRACE_PERIOD_MS,
   DISMISSING_DURATION_MS,
@@ -1202,6 +1202,311 @@ describe("forgeSceneState", () => {
           false,
         )?.mode,
       ).toBe("feed-only");
+    });
+  });
+
+  describe("live mapConfig switching (Cổ Tự ↔ Hội Bàn Tròn)", () => {
+    it("preserves slotId, visualState, transitionStartedAtMs, and provider aura hexes while re-projecting coordinates to Roundtable Hold", () => {
+      const codex = makeMember({
+        id: "m-codex",
+        name: "Codex Knight",
+        spriteId: "iron",
+        providerLabel: "Codex",
+        status: "running",
+        activeSessionCount: 1,
+      });
+      const claude = makeMember({
+        id: "m-claude",
+        name: "Claude Mage",
+        spriteId: "copper",
+        providerLabel: "Claude",
+        status: "idle",
+      });
+      const agy = makeMember({
+        id: "m-agy",
+        name: "AGY Maiden",
+        spriteId: "crystal",
+        providerLabel: "Antigravity (agy)",
+        status: "running",
+        activeSessionCount: 1,
+      });
+
+      const initial = reconcileSummonLayout({
+        members: [codex, claude, agy],
+        previous: null,
+        nowMs: BASE_NOW_MS,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+      expect(initial.mapId).toBe("wukong_ancient_temple");
+
+      // Claude enters SUMMONING on Cổ Tự
+      const summoningOnWukong = reconcileSummonLayout({
+        members: [codex, { ...claude, status: "running", activeSessionCount: 1 }, agy],
+        previous: initial,
+        nowMs: BASE_NOW_MS + 100,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+      const claudeBefore = summoningOnWukong.entities.find((e) => e.member.id === "m-claude")!;
+      const codexBefore = summoningOnWukong.entities.find((e) => e.member.id === "m-codex")!;
+      const agyBefore = summoningOnWukong.entities.find((e) => e.member.id === "m-agy")!;
+      expect(claudeBefore.visualState).toBe("SUMMONING");
+      expect(codexBefore.visualState).toBe("ACTIVE");
+
+      // Switch live to Hội Bàn Tròn (Elden Ring)
+      const switched = reconcileSummonLayout({
+        members: [codex, { ...claude, status: "running", activeSessionCount: 1 }, agy],
+        previous: summoningOnWukong,
+        nowMs: BASE_NOW_MS + 250,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: ROUNDTABLE_MAP_CONFIG,
+      });
+
+      expect(switched.mapId).toBe("elden_roundtable_hold");
+      const codexAfter = switched.entities.find((e) => e.member.id === "m-codex")!;
+      const claudeAfter = switched.entities.find((e) => e.member.id === "m-claude")!;
+      const agyAfter = switched.entities.find((e) => e.member.id === "m-agy")!;
+
+      expect(codexAfter.visualState).toBe("ACTIVE");
+      expect(codexAfter.slotId).toBe(codexBefore.slotId);
+      expect(codexAfter.auraHex).toBe("#5CE0C8");
+      const eldenCodexSlot = ROUNDTABLE_MAP_CONFIG.workSlots.find(
+        (slot) => slot.id === codexAfter.slotId,
+      )!;
+      expect(codexAfter.xPercent).toBe(eldenCodexSlot.xPercent);
+      expect(codexAfter.yPercent).toBe(eldenCodexSlot.yPercent);
+
+      expect(claudeAfter.visualState).toBe("SUMMONING");
+      expect(claudeAfter.slotId).toBe(claudeBefore.slotId);
+      expect(claudeAfter.transitionStartedAtMs).toBe(claudeBefore.transitionStartedAtMs);
+      expect(claudeAfter.auraHex).toBe("#F0A35C");
+      const eldenClaudeSlot = ROUNDTABLE_MAP_CONFIG.workSlots.find(
+        (slot) => slot.id === claudeAfter.slotId,
+      )!;
+      expect(claudeAfter.xPercent).toBe(eldenClaudeSlot.xPercent);
+      expect(claudeAfter.yPercent).toBe(eldenClaudeSlot.yPercent);
+
+      expect(agyAfter.visualState).toBe("ACTIVE");
+      expect(agyAfter.slotId).toBe(agyBefore.slotId);
+      expect(agyAfter.auraHex).toBe("#B996F7");
+      const eldenAgySlot = ROUNDTABLE_MAP_CONFIG.workSlots.find(
+        (slot) => slot.id === agyAfter.slotId,
+      )!;
+      expect(agyAfter.xPercent).toBe(eldenAgySlot.xPercent);
+      expect(agyAfter.yPercent).toBe(eldenAgySlot.yPercent);
+    });
+
+    it("preserves a completed bot's 30s grace period nextExpiryMs across a live theme switch", () => {
+      const doneBot = makeMember({
+        id: "m-done",
+        name: "Done Bot",
+        spriteId: "iron",
+        status: "completed",
+        sessions: [
+          makeSession({
+            id: "s-done",
+            status: "completed",
+            updatedAt: isoAtOffset(-10_000),
+          }),
+        ],
+      });
+
+      const onWukong = reconcileSummonLayout({
+        members: [doneBot],
+        previous: null,
+        nowMs: BASE_NOW_MS,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+      expect(onWukong.nextExpiryMs).toBe(BASE_NOW_MS + 20_000);
+
+      const onElden = reconcileSummonLayout({
+        members: [doneBot],
+        previous: onWukong,
+        nowMs: BASE_NOW_MS + 1_000,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: ROUNDTABLE_MAP_CONFIG,
+      });
+      expect(onElden.mapId).toBe("elden_roundtable_hold");
+      expect(onElden.nextExpiryMs).toBe(BASE_NOW_MS + 20_000);
+      expect(onElden.entities[0]?.visualState).toBe("ACTIVE");
+    });
+
+    it("re-projects SOUL_ORB entities cleanly around Roundtable Hold centerShrine", () => {
+      const orbs = [0, 1, 2, 3].map((idx) =>
+        makeMember({
+          id: `orb-${idx}`,
+          name: `Orb ${idx}`,
+          spriteId: "copper",
+          status: "awaiting_approval",
+          activeSessionCount: 1,
+        }),
+      );
+
+      const onWukong = reconcileSummonLayout({
+        members: orbs,
+        previous: null,
+        nowMs: BASE_NOW_MS,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+      const onElden = reconcileSummonLayout({
+        members: orbs,
+        previous: onWukong,
+        nowMs: BASE_NOW_MS + 100,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: ROUNDTABLE_MAP_CONFIG,
+      });
+
+      const {
+        xPercent: cx,
+        yPercent: cy,
+        orbRadiusXPercent: rx,
+        orbRadiusYPercent: ry,
+      } = ROUNDTABLE_MAP_CONFIG.centerShrine;
+      expect(onElden.entities).toHaveLength(4);
+      // First orb sits at top of ellipse (-pi/2): (cx, cy - ry)
+      expect(onElden.entities[0]?.visualState).toBe("SOUL_ORB");
+      expect(onElden.entities[0]?.xPercent).toBeCloseTo(cx, 1);
+      expect(onElden.entities[0]?.yPercent).toBeCloseTo(cy - ry, 1);
+      // Second orb sits at right of ellipse (0): (cx + rx, cy)
+      expect(onElden.entities[1]?.xPercent).toBeCloseTo(cx + rx, 1);
+      expect(onElden.entities[1]?.yPercent).toBeCloseTo(cy, 1);
+    });
+
+    it("re-projects colliding overflow clones onto clear Roundtable spiral tiles while keeping non-colliding clones stable", () => {
+      const sprites = ["iron", "copper", "crystal"] as const;
+      const members = Array.from({ length: 9 }, (_, index) =>
+        makeMember({
+          id: `worker-${index + 1}`,
+          name: `Worker ${index + 1}`,
+          spriteId: sprites[index % sprites.length]!,
+          status: "running",
+          activeSessionCount: 1,
+        }),
+      );
+
+      const onWukong = reconcileSummonLayout({
+        members,
+        previous: null,
+        nowMs: BASE_NOW_MS,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+
+      const wukongClones = onWukong.entities.filter((entity) => entity.isClone);
+      expect(wukongClones).toHaveLength(3);
+
+      // Force one clone directly onto Roundtable's read_1 workSlot to prove collision re-projection,
+      // and one clone at a known clear coordinate (50, 84) far from Roundtable centerShrine (51, 56) and all workSlots.
+      const eldenRead1 = ROUNDTABLE_MAP_CONFIG.workSlots.find((s) => s.id === "read_1")!;
+      const collidingId = wukongClones[0]!.member.id;
+      const clearId = wukongClones[1]!.member.id;
+      const engineeredPrevious = {
+        ...onWukong,
+        entities: onWukong.entities.map((entity) => {
+          if (entity.member.id === collidingId) {
+            return { ...entity, xPercent: eldenRead1.xPercent, yPercent: eldenRead1.yPercent };
+          }
+          if (entity.member.id === clearId) {
+            return { ...entity, xPercent: 50, yPercent: 84 };
+          }
+          return entity;
+        }),
+      };
+
+      const onElden = reconcileSummonLayout({
+        members,
+        previous: engineeredPrevious,
+        nowMs: BASE_NOW_MS + 100,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: ROUNDTABLE_MAP_CONFIG,
+      });
+
+      const collidingAfter = onElden.entities.find((e) => e.member.id === collidingId)!;
+      const clearAfter = onElden.entities.find((e) => e.member.id === clearId)!;
+
+      expect(collidingAfter.isClone).toBe(true);
+      expect(collidingAfter.visualState).toBe("ACTIVE");
+      expect(
+        Math.hypot(
+          collidingAfter.xPercent - eldenRead1.xPercent,
+          collidingAfter.yPercent - eldenRead1.yPercent,
+        ),
+      ).toBeGreaterThanOrEqual(9);
+      expect(
+        Math.hypot(
+          collidingAfter.xPercent - ROUNDTABLE_MAP_CONFIG.centerShrine.xPercent,
+          collidingAfter.yPercent - ROUNDTABLE_MAP_CONFIG.centerShrine.yPercent,
+        ),
+      ).toBeGreaterThanOrEqual(11);
+
+      expect(clearAfter.isClone).toBe(true);
+      expect(clearAfter.visualState).toBe("ACTIVE");
+      expect(clearAfter.xPercent).toBe(50);
+      expect(clearAfter.yPercent).toBe(84);
+    });
+
+    it("keeps a DISMISSING bot progressing smoothly to DORMANT across a live theme switch", () => {
+      const member = makeMember({
+        id: "m-leave",
+        name: "Leaving Bot",
+        spriteId: "iron",
+        status: "running",
+        activeSessionCount: 1,
+      });
+
+      const initial = reconcileSummonLayout({
+        members: [member],
+        previous: null,
+        nowMs: BASE_NOW_MS,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+      const dismissing = reconcileSummonLayout({
+        members: [{ ...member, status: "stopped", activeSessionCount: 0 }],
+        previous: initial,
+        nowMs: BASE_NOW_MS + 100,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: TEMPLE_MAP_CONFIG,
+      });
+      expect(dismissing.entities[0]?.visualState).toBe("DISMISSING");
+      const startedAt = dismissing.entities[0]?.transitionStartedAtMs;
+
+      const midSwitch = reconcileSummonLayout({
+        members: [{ ...member, status: "stopped", activeSessionCount: 0 }],
+        previous: dismissing,
+        nowMs: BASE_NOW_MS + 350,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: ROUNDTABLE_MAP_CONFIG,
+      });
+      expect(midSwitch.mapId).toBe("elden_roundtable_hold");
+      expect(midSwitch.entities[0]?.visualState).toBe("DISMISSING");
+      expect(midSwitch.entities[0]?.transitionStartedAtMs).toBe(startedAt);
+
+      const finished = reconcileSummonLayout({
+        members: [{ ...member, status: "stopped", activeSessionCount: 0 }],
+        previous: midSwitch,
+        nowMs: BASE_NOW_MS + 100 + DISMISSING_DURATION_MS + 10,
+        reducedMotion: false,
+        dismissedErrorKeys: new Set(),
+        mapConfig: ROUNDTABLE_MAP_CONFIG,
+      });
+      expect(finished.entities).toHaveLength(0);
+      expect(finished.dormant).toHaveLength(1);
     });
   });
 

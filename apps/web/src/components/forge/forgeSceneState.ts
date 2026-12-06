@@ -1,5 +1,7 @@
 import {
   TEMPLE_MAP_CONFIG,
+  type SanctuaryMapId,
+  type TempleMapConfig,
   type TempleWorkSlotConfig,
   type TempleWorkSlotRole,
 } from "./assets/pixelAssets";
@@ -90,6 +92,7 @@ export interface SummonEntityLayout {
 }
 
 export interface SummonLayoutSnapshot {
+  readonly mapId: SanctuaryMapId;
   readonly entities: readonly SummonEntityLayout[];
   readonly dormant: readonly ForgeSceneMember[];
   readonly nextExpiryMs: number | null;
@@ -174,14 +177,15 @@ function clampScenePercent(value: number): number {
 function isCourtyardTileClear(
   xPercent: number,
   yPercent: number,
+  mapConfig: TempleMapConfig,
   occupiedPoints: readonly ForgeHandoffPoint[] = [],
 ): boolean {
-  const centerX = TEMPLE_MAP_CONFIG.centerShrine.xPercent;
-  const centerY = TEMPLE_MAP_CONFIG.centerShrine.yPercent;
+  const centerX = mapConfig.centerShrine.xPercent;
+  const centerY = mapConfig.centerShrine.yPercent;
   if (Math.hypot(xPercent - centerX, yPercent - centerY) < SHRINE_EXCLUSION_RADIUS) {
     return false;
   }
-  const overlapsSlot = TEMPLE_MAP_CONFIG.workSlots.some(
+  const overlapsSlot = mapConfig.workSlots.some(
     (slot) =>
       Math.hypot(xPercent - slot.xPercent, yPercent - slot.yPercent) < WORK_SLOT_EXCLUSION_RADIUS,
   );
@@ -193,15 +197,22 @@ function isCourtyardTileClear(
   );
 }
 
-const SPIRAL_GRID_CANDIDATES: readonly ForgeHandoffPoint[] = (() => {
+const spiralGridCandidatesCache = new Map<SanctuaryMapId, readonly ForgeHandoffPoint[]>();
+
+function getSpiralGridCandidates(mapConfig: TempleMapConfig): readonly ForgeHandoffPoint[] {
+  const cached = spiralGridCandidatesCache.get(mapConfig.mapId);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   const cols = 11;
   const rows = 6;
   const minX = 14;
   const maxX = 86;
   const minY = 22;
   const maxY = 84;
-  const centerX = TEMPLE_MAP_CONFIG.centerShrine.xPercent;
-  const centerY = TEMPLE_MAP_CONFIG.centerShrine.yPercent;
+  const centerX = mapConfig.centerShrine.xPercent;
+  const centerY = mapConfig.centerShrine.yPercent;
 
   const candidates: Array<{
     readonly xPercent: number;
@@ -214,7 +225,7 @@ const SPIRAL_GRID_CANDIDATES: readonly ForgeHandoffPoint[] = (() => {
     const yPercent = Math.round((minY + (row / (rows - 1)) * (maxY - minY)) * 100) / 100;
     for (let col = 0; col < cols; col += 1) {
       const xPercent = Math.round((minX + (col / (cols - 1)) * (maxX - minX)) * 100) / 100;
-      if (!isCourtyardTileClear(xPercent, yPercent)) {
+      if (!isCourtyardTileClear(xPercent, yPercent, mapConfig)) {
         continue;
       }
       candidates.push({
@@ -234,11 +245,16 @@ const SPIRAL_GRID_CANDIDATES: readonly ForgeHandoffPoint[] = (() => {
       left.xPercent - right.xPercent,
   );
 
-  return candidates.map(({ xPercent, yPercent }) => ({ xPercent, yPercent }));
-})();
+  const result = candidates.map(({ xPercent, yPercent }) => ({ xPercent, yPercent }));
+  spiralGridCandidatesCache.set(mapConfig.mapId, result);
+  return result;
+}
 
-function findFreeSpiralTile(occupiedPoints: readonly ForgeHandoffPoint[]): ForgeHandoffPoint {
-  for (const candidate of SPIRAL_GRID_CANDIDATES) {
+function findFreeSpiralTile(
+  mapConfig: TempleMapConfig,
+  occupiedPoints: readonly ForgeHandoffPoint[],
+): ForgeHandoffPoint {
+  for (const candidate of getSpiralGridCandidates(mapConfig)) {
     if (
       !occupiedPoints.some(
         (point) =>
@@ -251,14 +267,14 @@ function findFreeSpiralTile(occupiedPoints: readonly ForgeHandoffPoint[]): Forge
   }
 
   // Deterministic dense spiral fallback if > ~50 clones exhaust the 11x6 grid
-  const centerX = TEMPLE_MAP_CONFIG.centerShrine.xPercent;
-  const centerY = TEMPLE_MAP_CONFIG.centerShrine.yPercent;
+  const centerX = mapConfig.centerShrine.xPercent;
+  const centerY = mapConfig.centerShrine.yPercent;
   for (let step = 0; step < 120; step += 1) {
     const ringRadius = 18 + Math.floor(step / 12) * 5;
     const angle = -Math.PI / 2 + ((step % 12) / 12) * Math.PI * 2;
     const xPercent = clampScenePercent(centerX + Math.cos(angle) * ringRadius);
     const yPercent = clampScenePercent(centerY + Math.sin(angle) * ringRadius * 0.8);
-    if (isCourtyardTileClear(xPercent, yPercent, occupiedPoints)) {
+    if (isCourtyardTileClear(xPercent, yPercent, mapConfig, occupiedPoints)) {
       return { xPercent, yPercent };
     }
   }
@@ -266,7 +282,7 @@ function findFreeSpiralTile(occupiedPoints: readonly ForgeHandoffPoint[]): Forge
   return { xPercent: 50, yPercent: 88 };
 }
 
-function placeSoulOrbs(count: number): readonly ForgeHandoffPoint[] {
+function placeSoulOrbs(count: number, mapConfig: TempleMapConfig): readonly ForgeHandoffPoint[] {
   if (count <= 0) {
     return [];
   }
@@ -276,7 +292,7 @@ function placeSoulOrbs(count: number): readonly ForgeHandoffPoint[] {
     yPercent: cy,
     orbRadiusXPercent: rx,
     orbRadiusYPercent: ry,
-  } = TEMPLE_MAP_CONFIG.centerShrine;
+  } = mapConfig.centerShrine;
   const ring1Count = Math.min(count, FIRST_ORB_RING_CAPACITY);
   const ring2Count = Math.max(0, count - FIRST_ORB_RING_CAPACITY);
   const points: ForgeHandoffPoint[] = [];
@@ -662,15 +678,17 @@ function resolveMemberTransition(input: {
 function assignCourtyardPlacements(
   activePending: readonly PendingTransition[],
   placementByMemberId: Map<string, EntityPlacement>,
+  mapConfig: TempleMapConfig,
 ): void {
   const slotById = new Map<string, TempleWorkSlotConfig>(
-    TEMPLE_MAP_CONFIG.workSlots.map((slot) => [slot.id, slot]),
+    mapConfig.workSlots.map((slot) => [slot.id, slot]),
   );
   const usedSlotIds = new Set<string>();
   const usedClonePoints: ForgeHandoffPoint[] = [];
   const newlyEntering: PendingTransition[] = [];
+  const reprojectingClones: PendingTransition[] = [];
 
-  // Phase 1: Preserve existing WorkSlot and Clone occupants so active bots never shuffle mid-work
+  // Phase 1: Preserve existing WorkSlot and non-colliding Clone occupants so active bots never shuffle mid-work
   for (const item of activePending) {
     const prev = item.prevEntity;
     const prevWasCourtyard =
@@ -684,19 +702,30 @@ function assignCourtyardPlacements(
       }
     }
     if (prevWasCourtyard && prev.isClone) {
-      const point = { xPercent: prev.xPercent, yPercent: prev.yPercent };
-      usedClonePoints.push(point);
-      placementByMemberId.set(item.member.id, { ...point, slotId: null, isClone: true });
+      if (isCourtyardTileClear(prev.xPercent, prev.yPercent, mapConfig, usedClonePoints)) {
+        const point = { xPercent: prev.xPercent, yPercent: prev.yPercent };
+        usedClonePoints.push(point);
+        placementByMemberId.set(item.member.id, { ...point, slotId: null, isClone: true });
+      } else {
+        reprojectingClones.push(item);
+      }
       continue;
     }
     newlyEntering.push(item);
+  }
+
+  // Re-project clones whose previous coordinates collide with a newly selected theme map
+  for (const item of reprojectingClones) {
+    const clonePoint = findFreeSpiralTile(mapConfig, usedClonePoints);
+    usedClonePoints.push(clonePoint);
+    placementByMemberId.set(item.member.id, { ...clonePoint, slotId: null, isClone: true });
   }
 
   // Phase 2: Newly summoned bots take preferred-role free slots first, then any free slot, then spiral clones
   const needsFallbackSlot: PendingTransition[] = [];
   for (const item of newlyEntering) {
     const preferredRole = FORGE_SPRITE_CATALOG[item.member.spriteId].preferredRole;
-    const roleSlot = TEMPLE_MAP_CONFIG.workSlots.find(
+    const roleSlot = mapConfig.workSlots.find(
       (slot) => slot.role === preferredRole && !usedSlotIds.has(slot.id),
     );
     if (roleSlot) {
@@ -708,12 +737,12 @@ function assignCourtyardPlacements(
   }
 
   for (const item of needsFallbackSlot) {
-    const freeSlot = TEMPLE_MAP_CONFIG.workSlots.find((slot) => !usedSlotIds.has(slot.id));
+    const freeSlot = mapConfig.workSlots.find((slot) => !usedSlotIds.has(slot.id));
     if (freeSlot) {
       usedSlotIds.add(freeSlot.id);
       placementByMemberId.set(item.member.id, toSlotPlacement(freeSlot));
     } else {
-      const clonePoint = findFreeSpiralTile(usedClonePoints);
+      const clonePoint = findFreeSpiralTile(mapConfig, usedClonePoints);
       usedClonePoints.push(clonePoint);
       placementByMemberId.set(item.member.id, { ...clonePoint, slotId: null, isClone: true });
     }
@@ -726,7 +755,9 @@ export function reconcileSummonLayout(input: {
   readonly nowMs: number;
   readonly reducedMotion: boolean;
   readonly dismissedErrorKeys: ReadonlySet<string>;
+  readonly mapConfig?: TempleMapConfig;
 }): SummonLayoutSnapshot {
+  const mapConfig = input.mapConfig ?? TEMPLE_MAP_CONFIG;
   const visibleMembers = input.members.filter((member) => member.archivedAt == null);
   const prevById = new Map<string, SummonEntityLayout>();
   if (input.previous !== null) {
@@ -772,10 +803,11 @@ export function reconcileSummonLayout(input: {
       (item) => item.visualState === "ACTIVE" || item.visualState === "SUMMONING",
     ),
     placementByMemberId,
+    mapConfig,
   );
 
   const orbPending = pendingEntities.filter((item) => item.visualState === "SOUL_ORB");
-  const orbPositions = placeSoulOrbs(orbPending.length);
+  const orbPositions = placeSoulOrbs(orbPending.length, mapConfig);
   orbPending.forEach((item, index) => {
     placementByMemberId.set(item.member.id, {
       ...orbPositions[index]!,
@@ -789,8 +821,8 @@ export function reconcileSummonLayout(input: {
       return {
         member: item.member,
         visualState: "DISMISSING",
-        xPercent: item.prevEntity?.xPercent ?? TEMPLE_MAP_CONFIG.centerShrine.xPercent,
-        yPercent: item.prevEntity?.yPercent ?? TEMPLE_MAP_CONFIG.centerShrine.yPercent,
+        xPercent: item.prevEntity?.xPercent ?? mapConfig.centerShrine.xPercent,
+        yPercent: item.prevEntity?.yPercent ?? mapConfig.centerShrine.yPercent,
         slotId: null,
         isClone: false,
         orbVariant: null,
@@ -822,6 +854,7 @@ export function reconcileSummonLayout(input: {
   );
 
   return {
+    mapId: mapConfig.mapId,
     entities,
     dormant,
     nextExpiryMs,
