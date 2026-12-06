@@ -194,13 +194,12 @@ export function ForgeWorkflowPanel({
       if (locked.current === operationToken) {
         setFailure(isWorkflowError(error) || isTeamError(error) ? error : "unknown");
       }
-    } finally {
-      if (locked.current === operationToken) {
-        locked.current = null;
-        setPendingSave(null);
-        setPendingStart(null);
-        setBusy(false);
-      }
+    }
+    if (locked.current === operationToken) {
+      locked.current = null;
+      setPendingSave(null);
+      setPendingStart(null);
+      setBusy(false);
     }
   }
 
