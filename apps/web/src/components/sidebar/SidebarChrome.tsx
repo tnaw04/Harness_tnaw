@@ -12,6 +12,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
 import { useAtomValue } from "@effect/atom-react";
 import { isElectron } from "../../env";
+import { useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
@@ -48,6 +49,7 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
+import { useSanctuaryCopy } from "../forge/sanctuaryThemeCopy";
 import { observeResize } from "~/lib/observeResize";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -278,6 +280,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     closeMobileSidebar();
     void navigateToMainApp();
   };
+  const [sanctuaryTheme] = useSanctuaryTheme();
+  const sanctuaryCopy = useSanctuaryCopy(sanctuaryTheme);
 
   return (
     <SidebarMenu className="flex-row items-center">
@@ -295,7 +299,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           {isElectron ? (
             <SidebarUtilityItem
               icon={<LandmarkIcon />}
-              label={gt("Ancient Temple")}
+              label={sanctuaryCopy.roomTitle}
               onClick={handleForgeClick}
             />
           ) : null}

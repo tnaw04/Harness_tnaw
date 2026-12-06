@@ -38,6 +38,7 @@ import { PanelAnimationsPreview } from "./PanelAnimationsPreview";
 import { TypographySection } from "./TypographySettings";
 import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 import { DesktopStartupPageRow } from "./DesktopStartupPageRow";
+import { SanctuaryThemeRow } from "./SanctuaryThemeRow";
 import { isElectron } from "../../env";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
@@ -170,7 +171,12 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt("Interface")}>
-        {isElectron ? <DesktopStartupPageRow /> : null}
+        {isElectron ? (
+          <>
+            <DesktopStartupPageRow />
+            <SanctuaryThemeRow />
+          </>
+        ) : null}
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt("Adjust the contrast of colors and borders across the interface.")}

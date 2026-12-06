@@ -1,10 +1,14 @@
 import { useGT } from "gt-react";
 import { useDesktopStartupPage } from "../../hooks/useDesktopStartupPage";
+import { useSanctuaryTheme } from "../../hooks/useSanctuaryTheme";
+import { useSanctuaryCopy } from "../forge/sanctuaryThemeCopy";
 import { SettingsRow } from "./settingsLayout";
 
 export function DesktopStartupPageRow() {
   const gt = useGT();
   const [page, setPage] = useDesktopStartupPage();
+  const [sanctuaryTheme] = useSanctuaryTheme();
+  const sanctuaryCopy = useSanctuaryCopy(sanctuaryTheme);
   const label = gt("Startup page");
   return (
     <SettingsRow
@@ -20,7 +24,7 @@ export function DesktopStartupPageRow() {
             setPage(event.currentTarget.value === "sessions" ? "sessions" : "forge")
           }
         >
-          <option value="forge">{gt("Ancient Temple")}</option>
+          <option value="forge">{sanctuaryCopy.roomTitle}</option>
           <option value="sessions">{gt("Sessions")}</option>
         </select>
       }

@@ -340,6 +340,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "appearance",
   },
   {
+    id: "sanctuary-theme",
+    title: msg("Sanctuary theme"),
+    to: "/settings/appearance",
+    searchTerms: [msg("ancient temple roundtable hold wukong elden ring pixel forge room theme")],
+    desktopOnly: true,
+  },
+  {
     // Prefixed because the slider control already owns the `appearance-contrast` id.
     id: "setting-appearance-contrast",
     title: msg("Contrast"),

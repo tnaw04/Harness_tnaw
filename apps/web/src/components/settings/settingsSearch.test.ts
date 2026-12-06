@@ -116,7 +116,13 @@ describe("searchSettings", () => {
 
   it("hides desktop-only settings from browser search", () => {
     expect(SETTINGS_SEARCH_ITEMS.some((item) => item.id === "quit-confirmation")).toBe(true);
+    expect(
+      SETTINGS_SEARCH_ITEMS.some(
+        (item) => item.id === "sanctuary-theme" && item.desktopOnly === true,
+      ),
+    ).toBe(true);
     expect(searchSettings("hold to quit")).toEqual([]);
+    expect(searchSettings("roundtable")).toEqual([]);
     expect(searchSettings("wsl")).toEqual([]);
     expect(searchSettings("update track")).toEqual([]);
   });
