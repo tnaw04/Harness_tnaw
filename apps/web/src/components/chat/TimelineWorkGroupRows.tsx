@@ -533,7 +533,7 @@ function LiveActivityContent({
 }) {
   const gt = useGT();
   const showTrailingFailureMark =
-    failed && iconName !== undefined && !toolIconAcceptsTint(toolIcon);
+    failed && iconName !== undefined && !toolIconAcceptsTint(toolIcon, iconName);
 
   return (
     <WorkLogRow
