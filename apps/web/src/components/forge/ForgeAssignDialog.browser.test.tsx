@@ -11,6 +11,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { SANCTUARY_THEME_STORAGE_KEY } from "../../hooks/useSanctuaryTheme";
 import { ForgeAssignDialog } from "./ForgeAssignDialog";
 
 const member: ForgeMember = {
@@ -174,4 +175,32 @@ it("retries a prior assignment with another recipient and keeps one request ID p
   expect(repeated).toEqual(changedRecipient);
   expect(changedBrief?.requestId).not.toBe(changedRecipient?.requestId);
   expect(returned).toEqual(original);
+});
+
+it("applies data-sanctuary-theme='elden' when the Roundtable Hold theme is stored", async () => {
+  const previous = localStorage.getItem(SANCTUARY_THEME_STORAGE_KEY);
+  localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, JSON.stringify("elden"));
+  using _cleanup = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(SANCTUARY_THEME_STORAGE_KEY);
+      else localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, previous);
+    },
+  };
+
+  await using _screen = await render(
+    <ForgeAssignDialog
+      recipients={[recipient]}
+      initialMemberId={member.id}
+      workspaceRoot="/tmp/forge-project"
+      enabled
+      onClose={() => undefined}
+      onAssign={vi.fn(async () => ({
+        assignmentId: ForgeAssignmentId.make("elden-assignment"),
+        threadId: ThreadId.make("elden-thread"),
+      }))}
+      onAccepted={() => undefined}
+    />,
+  );
+
+  await expect.element(page.getByRole("dialog")).toHaveAttribute("data-sanctuary-theme", "elden");
 });

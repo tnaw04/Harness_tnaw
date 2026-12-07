@@ -933,7 +933,7 @@ export function ForgePage({
           <select
             data-slot="sanctuary-theme-select"
             aria-label={gt("Sanctuary theme")}
-            className="h-6 rounded-md border border-forge-border bg-forge-bg px-2 text-xs font-medium text-forge-ink focus-visible:outline-2 focus-visible:outline-forge-ember"
+            className="h-7 rounded-md border border-forge-border bg-forge-bg px-2 text-xs font-medium text-forge-ink focus-visible:outline-2 focus-visible:outline-forge-ember sm:h-6"
             value={activeTheme}
             onChange={(event) =>
               handleSanctuaryThemeChange(event.currentTarget.value === "elden" ? "elden" : "wukong")

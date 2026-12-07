@@ -13,6 +13,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { SANCTUARY_THEME_STORAGE_KEY } from "../../hooks/useSanctuaryTheme";
 import { ForgeWorkflowPanel } from "./ForgeWorkflowPanel";
 
 it("saves reordered steps with the selected approval policy", async () => {
@@ -127,4 +128,39 @@ it("saves reordered steps with the selected approval policy", async () => {
     ],
     brief: "Kiểm tra bản sửa",
   });
+});
+
+it("applies data-sanctuary-theme='elden' when the Roundtable Hold theme is stored", async () => {
+  const previous = localStorage.getItem(SANCTUARY_THEME_STORAGE_KEY);
+  localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, JSON.stringify("elden"));
+  using _cleanup = {
+    [Symbol.dispose]() {
+      if (previous === null) localStorage.removeItem(SANCTUARY_THEME_STORAGE_KEY);
+      else localStorage.setItem(SANCTUARY_THEME_STORAGE_KEY, previous);
+    },
+  };
+
+  await using _screen = await render(
+    <ForgeWorkflowPanel
+      open
+      projectId={ProjectId.make("workflow-room")}
+      workflows={[]}
+      availableMembers={[]}
+      canEdit
+      onOpenChange={() => undefined}
+      onSave={vi.fn(async () => {
+        throw new Error("not used");
+      })}
+      onPreview={vi.fn(async () => {
+        throw new Error("not used");
+      })}
+      onStart={vi.fn(async () => {
+        throw new Error("not used");
+      })}
+    />,
+  );
+
+  await expect
+    .element(page.getByRole("dialog", { name: "Workflows" }))
+    .toHaveAttribute("data-sanctuary-theme", "elden");
 });
