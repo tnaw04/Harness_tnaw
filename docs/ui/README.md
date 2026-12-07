@@ -12,6 +12,7 @@ Bộ tài liệu thiết kế giao diện phòng điều phối của `Harness_t
 | [Ma trận nghiệm thu](./06-nghiem-thu.md)                                                       | Kịch bản desktop, provider thật, đồng bộ, quyền, thiết kế và hiệu năng                        |
 | [Thiết kế Cổ Tự (Black Myth: Wukong)](./07-thiet-ke-co-tu-wukong.md)                           | Thiết kế chi tiết giao diện Cổ Tự và Cơ chế 2 (Triệu hồi & Phân thân)                         |
 | [Thiết kế Hội Bàn Tròn (Elden Ring) & Đổi chủ đề](./08-thiet-ke-hoi-ban-tron-va-doi-chu-de.md) | Thiết kế chủ đề thứ hai Hội Bàn Tròn, registry chủ đề tĩnh và bộ chuyển chủ đề trực tiếp      |
+| [Thiết kế logo linh vật Harness_tnaw](./09-thiet-ke-logo-harness-tnaw.md)                      | Thay logo T3 trong ứng dụng bằng linh vật sao biển pixel `Harness_tnaw` và ảnh khởi động      |
 
 Xem [Thiết kế Cổ Tự (Black Myth: Wukong)](./07-thiet-ke-co-tu-wukong.md) và [Thiết kế Hội Bàn Tròn (Elden Ring) & Đổi chủ đề](./08-thiet-ke-hoi-ban-tron-va-doi-chu-de.md) cùng bộ tài liệu từ [phạm vi](./01-san-pham.md) đến [kế hoạch](./05-ke-hoach-trien-khai.md) để đối chiếu cấu trúc giao diện, bảng màu, nhân vật và cơ chế vận hành hiện hành.
 
